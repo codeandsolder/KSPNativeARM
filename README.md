@@ -15,18 +15,11 @@ Aluminium, and `000_AluminiumTextureLoader` baseline.
 
 ## Mods that probably work
 
-The following mods are present in the current tested `KSP ARM Modded/GameData`
-install. This is a compatibility lead, not a guarantee that every feature works.
+The following mods at least sort of work.
+This is a compatibility lead, not a guarantee that every feature works.
 Stock `Squad` folders, Aluminium itself, and generated cache/config files are
 excluded from the list.
 
-- `000_ClickThroughBlocker`
-- `000_Harmony`
-- `000_KSPBurst`
-- `000_NiakoUtils`
-- `000_Toolbar`
-- `001_DuckweedUtils`
-- `001_ToolbarControl`
 - `ARPIcons`
 - `Astrogator`
 - `AutoQuickSaveSystem`
@@ -71,7 +64,6 @@ excluded from the list.
 - `MPE`
 - `MagiCore`
 - `MechJeb2`
-- `MechJeb2Patch`
 - `ModularFlightIntegrator`
 - `ModuleManager 4.2.3`
 - `MunksFixes`
@@ -96,7 +88,6 @@ excluded from the list.
 - `ReStockPBR`
 - `ReStockPlus`
 - `ReStockPlusPBR`
-- `ResearchBodiesRediscovered`
 - `Resurfaced`
 - `SCANsat`
 - `Shabby`
