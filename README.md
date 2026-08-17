@@ -357,6 +357,11 @@ double-sided geometric-lighting replacement for `KSP/Bumped Specular
 retains the separate mission-flag decal, and shows none of the superseded
 normal/specular pass's black-and-white Metal aliasing. The rebuilt EVA
 parachute controller also passed sustained and changing steering inputs after
-compound turn-rate normalization and angular-acceleration limiting removed
-the Unity 2021 rapid-oscillation failure.
+compound-rate normalization, an independently limited angular command, and a
+PhysX angular-speed cap stabilized the controller. The remaining
+full-deployment failure was isolated to the two EVA lifting surfaces becoming
+active at 1,000 m; their unchanged aerodynamic force is now applied at the
+rigidbody centre of mass for EVA parachutes only. This removes the unintended
+rotational moment without changing ordinary wings or the canopy's
+translational steering authority.
 The disposable runtime is not part of this pack.

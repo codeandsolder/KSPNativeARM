@@ -27,7 +27,7 @@ f71032b09739ea478b467a85a68a59b4548a0f8ab24f6b072f746af8d4b67a8e  ./payload/Alum
 f7c88a24fa0bb0ae2e62df6b61c636880abe9c36273627fea34b3ee4065d1690  ./payload/Aluminium/Shaders/scansat.shab
 ace1041734d75d1f089c912147e17e89558b94f063f7d54492a2aa5af738f2dd  ./payload/Aluminium/Shaders/stock.shab
 48aa2806f095a8b04d9ed48389e11950242dc2a6ace637b50af2f84c5dd42f1b  ./payload/Aluminium/Shaders/technicolor.shab
-07ca6a7db26256d4d0504a054362ed2e8fd41ec2e728ecce93fc318ac2c91726  ./payload/AluminiumTextureLoader/ARM64-MODIFIED.txt
+c140d2b3ed9418c861bdb1a7f35a7396b7acaed46f28e5da2becf53c4bbcaffc  ./payload/AluminiumTextureLoader/ARM64-MODIFIED.txt
 96f7056057d704d93f3d3382f1d88c11738b5cce7fe119679263bed2ec5de80d  ./payload/AluminiumTextureLoader/Extras/NativeTextureCreation.cfg.extra
 4cbf12a3791b3b068924ef9729e9b174cf487f81df77fe3fca3786981712b10f  ./payload/AluminiumTextureLoader/Extras/OptimizeForHDD.cfg.extra
 d40ce86bf4dbc446739cee374f4f4b3378dda05d12f04eb23c17d916e306444b  ./payload/AluminiumTextureLoader/KSPTextureLoader.cfg
@@ -41,7 +41,7 @@ a0af255ea4b09a8cdb995b8c6fd1075e46f098e23c2351c974e6ded9b8b620cf  ./payload/Alum
 6e2b50dc3eac379d60807b3f16a540ebe2d9debcdb80d90c6ac7a7e5eea232fe  ./payload/AluminiumTextureLoader/README.md
 5a8697a71ba226427df071884ef8b6a36005babb6e6f8104487a27f4448b73bd  ./payload/build-support/.DS_Store
 09a1340cc203b48d149dd768b4da07d82fa0a48ff809ef26fdc06e431aae9a36  ./payload/build-support/Assets/.DS_Store
-44f19ed05083ae2e20127021ace054dbd57c2eb3fac78a1966e36d50cd806286  ./payload/build-support/Assets/Editor/BuildArm64.cs
+bad2b866c7dc5f209eb31d5cd61956fcb16ae61315215d02f25edfdfd0c6995a  ./payload/build-support/Assets/Editor/BuildArm64.cs
 9850b5ad4fe5199334987c2c4e3d46f141801d1e8b83b7e9fe38285d1586cc5c  ./payload/build-support/Assets/Editor/ImportNativeProject.cs
 c7af22c8b6820cd0174ba945ea5fa9e82452797ce04e65e57457d2c3c10c6267  ./payload/build-support/Assets/Editor/PrepareNativeProject.cs
 ed402a89c7eb2494fa3780d0d460c2baf83d8981f66e7ee97f1e0c5f14f70d71  ./payload/build-support/Assets/Editor/RemapFirstPassScripts.cs
@@ -90,7 +90,7 @@ e7bda45bf7a394745fee1316e6c71fa676004d591ad1f3aa247fd3e4ceb86071  ./payload/buil
 7e15a4f127c38e3f7805875848364b2d5018cfa71741ebb36c142f6237c27214  ./payload/patches/KSP-1.12.5-ilspy-csharp73-recovery.patch.xz
 98fd65fd6aee166c41be27251e6e07a9942d455cb6353ac47bc3d880c65ab83a  ./payload/patches/KSP-1.12.5-unity-2021-asset-repairs.patch
 30f648d69aa82b178ab2da5aea775031354bb72972344c75f87dfd1ad032cf8d  ./payload/patches/KSP-1.12.5-unity-2021-compat.patch
-a40aeb28b7567ae2fc502c66cb96842b9e457c54945f04c64ad041dc5931b9e3  ./payload/patches/KSP-1.12.5-unity-2021-eva-chute.patch
+75c4de7c514db38e606f1b2ad94ca513795a53f879fba08d987d338d2095f980  ./payload/patches/KSP-1.12.5-unity-2021-eva-chute.patch
 f94201c37f39c3c5683d454d4a2a07ee14e13e1ca52de70db2ab4ba6dfe46cc2  ./payload/patches/KSP-1.12.5-unity-2021-maneuver-editor.patch
 c0c53e37449092ccdafc17fb37b323bc95cd8201f9bb560c7f060da574c331e1  ./payload/patches/KSP-1.12.5-unity-2021-prefab-repair.patch
 6ecbb935fec6a6f055b27b17184c566680138529b4668fbfe43eb6c547e4d0aa  ./payload/patches/KSP-1.12.5-unity-2021-ui-transparent-plus2.patch
@@ -129,9 +129,9 @@ bb99cb54be9bde00a4079a4ba048338013c162fc4182bbbaefd90e7b315f6198  ./payload/sour
 29ca05197acf00db7272bfcbfcc63413055b8fe999a57f35dffd1fd984384ce5  ./payload/source/Aluminium/LICENSES/MechJeb2-LICENSE.md
 277c31e0e44e6daf61fff33c3a6d3a0b1d28cfad75c7dfca9f4944d91785b1a3  ./payload/source/Aluminium/LICENSES/README.md
 45e8f231dd674505516b893943252d25843bce9756d05c483cf05a4b75401270  ./payload/source/Aluminium/LICENSES/SCANsat-LICENSE.txt
-d3f3ef6cbdbc81951dc320dfa972abf43c40e6b948ec0061f1cb49048de6ce84  ./payload/source/Aluminium/README.md
+21ef389786f1e62ca88530c13494fe67d6aab4def29df16f2158a2ae11699f11  ./payload/source/Aluminium/README.md
 191408aee9c3e0a0fdddaee8a4e176182f05075e386bbd2e363111e4d9a46971  ./payload/source/Aluminium/SHADER_MOD_TODO.md
-8a1c63e6301fc6abc292f416a4de07627fc4594584fcffc3c20dae0e1eed38cc  ./payload/source/Aluminium/SOURCE-REVISION.txt
+4651095dc603bc83205861049a358795091e98a61d0803e4a704d63239151969  ./payload/source/Aluminium/SOURCE-REVISION.txt
 5356cdcde4990e00fc835898923b59e745de333faa11f0bb57d492ec5f57dc7a  ./payload/source/Aluminium/Shaders/Deferred/deferredshaders.aluminium
 530f3ac4fa998fc148930e3f5fcfa168a33c885094fa13a088594e34100b7180  ./payload/source/Aluminium/Shaders/Deferred/replacementshaders.aluminium
 799898ee5001bedcf5677e6764c8e65ef44bfd89b7f89143ab8d2f27158c49f0  ./payload/source/Aluminium/Shaders/ParallaxScatters-macosx.unity3d
@@ -141,7 +141,7 @@ c26299df309954e8df1562d59ae74803221f361d38349877a9e3d2c63c4042e8  ./payload/sour
 aba301c6517388e1371d75383284b4dc135f6d8608147bb43809aa4b0c41a26e  ./payload/source/Aluminium/archive/newer-scaled-planet-shaders/f495e8e/ScaledPlanetRimAerialStandard.shader
 373bdb79cd180a49937c9a262181e359449b9171d31690de74507d9d4881e9c1  ./payload/source/Aluminium/archive/newer-scaled-planet-shaders/f495e8e/ScaledPlanetRimLight.shader
 e2611d08a39b318cdb023f9ff564d6c881baa01622a5d82accf6dbf9b7ead34d  ./payload/source/Aluminium/archive/newer-scaled-planet-shaders/f6157cd/ScaledPlanetSimple.shader
-78de5ede90c9d675cb8a27faad8b51b4414359ecd342ae656d69a0a6bcad755f  ./payload/source/Aluminium/build_donor.sh
+6057d3f846425a8e59def5fca4b5cc4cf9700f9ca9d0c330ae5d8322faa8ab61  ./payload/source/Aluminium/build_donor.sh
 113f2383283b18a8ab1695a8053128a224cdde2a865b7f388f97306cf2853937  ./payload/source/Aluminium/build_plugin.sh
 1aaa621383b38f287036743249b966e60754c0699877252cee5e520d5b085d29  ./payload/source/Aluminium/launch_regression.sh
 0c228dd44dea9572065c5139948ff63e1aed9c63f566d17ed0bebaeeb5b83259  ./payload/source/Aluminium/plugin/AluminiumBootstrap.cs
@@ -153,12 +153,12 @@ e2611d08a39b318cdb023f9ff564d6c881baa01622a5d82accf6dbf9b7ead34d  ./payload/sour
 39cc8e03d1f166aa7704bfce61ae56b39858fd1cee2aa542c39ec13b9ef8d4a2  ./payload/source/Aluminium/requirements.txt
 5af9c3471d49010634d965cf02a21e5861e7e5693b46515814f844d6e30977df  ./payload/source/Aluminium/tools/angle_msl_oracle.py
 3f58171e1b806d5517529d54daa3c8d6ea5e4df525029e1f34b5c605348f2849  ./payload/source/Aluminium/tools/app_bundle_patch.py
-aa5b2499472cf97949bf57ec4c14ef8a13f93dadb716bfdabf7ee061b6944aab  ./payload/source/Aluminium/tools/dump_pqs_shaders.py
+ac9375d9babfc0a722b9099e747bf679a709dc4a9c5958372d6c8fc540d088d7  ./payload/source/Aluminium/tools/dump_pqs_shaders.py
 04e9202a716557ff31753ebc496bae7d2d42130f016717bf505f9e3d5371b2b6  ./payload/source/Aluminium/tools/extract_unity_dxbc.py
 c6b1e27c93cfad44e158b9d4f58df6fa2de9799dbf4f0b2e0d413dc68fdcbf8f  ./payload/source/Aluminium/tools/generate_reentry_shaders.py
 0d88a5bf3e3c2ce7363be46baa9ee6cab7267cfc7fabed307e32b1ffdf661c27  ./payload/source/Aluminium/tools/hlslcc_to_metal.cpp
 b463bf9164f2f1bf5fa0c5fdeb787fecebeaf4f121f76b403ad492d1b36e7f7c  ./payload/source/Aluminium/tools/rdef_to_ruri_symbols.py
-04ce54da058af9efb1d1c56768b3b3ff251c6bffd82ec02690c5d3ce01f6f840  ./payload/source/Aluminium/tools/recover_pqs_windows.py
+82cee94c5f764ba6b6db0c8a77f861badd1b3573f1a0d8bc7bfac0267a2b42c3  ./payload/source/Aluminium/tools/recover_pqs_windows.py
 9a4ba18667d61c656bb7952ec1f4561b6bac4230b47bff9005b7773609107510  ./payload/source/Aluminium/tools/ruri-shader-decompiler
 751461668bed76bc8c43379ce271c19b6fbd86eb888fddef04da4ff82cffd440  ./payload/source/Aluminium/tools/test_app_bundle_patch.sh
 a49034825aceb8f8ecfeab404b8c5de4d36b40f780bdddafc00439d230de0064  ./payload/source/Aluminium/tools/validate_stock_bundle.py

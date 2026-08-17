@@ -1,17 +1,49 @@
 diff --git a/Assets/Scripts/Recovered/ModuleEvaChute.cs b/Assets/Scripts/Recovered/ModuleEvaChute.cs
-index 0587cd7..3e52fd8 100644
+index 0587cd7..d808af2 100644
 --- a/Assets/Scripts/Recovered/ModuleEvaChute.cs
 +++ b/Assets/Scripts/Recovered/ModuleEvaChute.cs
-@@ -53,6 +53,8 @@ public class ModuleEvaChute : ModuleParachute
+@@ -53,6 +53,24 @@ public class ModuleEvaChute : ModuleParachute
  
  	private ModuleInventoryPart inventory;
  
 +	private const float maxChuteAngularAcceleration = 8f;
 +
++	private const float maxChuteAngularSpeed = 1.25f;
++
++	private Rigidbody chuteRigidbody;
++
++	private float previousMaxAngularVelocity;
++
++	private Vector3 commandedChuteAngularVelocity;
++
++	private bool chuteAngularVelocityInitialized;
++
++	private Vector3 lastChuteInput;
++
++	private Vector3 lastChuteTargetAngularVelocity;
++
++	private float nextChuteTelemetryTime;
++
  	[KSPField]
  	public string baseName = "base";
  
-@@ -239,13 +241,15 @@ public class ModuleEvaChute : ModuleParachute
+@@ -170,6 +188,7 @@ public class ModuleEvaChute : ModuleParachute
+ 
+ 	public override void OnDestroy()
+ 	{
++		RestoreChuteAngularVelocityLimit();
+ 		base.OnDestroy();
+ 	}
+ 
+@@ -197,6 +216,7 @@ public class ModuleEvaChute : ModuleParachute
+ 
+ 	public virtual void UpdateFullyDeployedParachuteMovement(Vector3 parachuteInput, Rigidbody kerbalRB)
+ 	{
++		lastChuteInput = parachuteInput;
+ 		Vector3 axis = Vector3.zero;
+ 		float angle = 0f;
+ 		Vector3 vector = -base.vessel.graviticAcceleration.normalized;
+@@ -239,19 +259,22 @@ public class ModuleEvaChute : ModuleParachute
  		zero += base.transform.right * parachuteInput.x * num6;
  		zero += base.transform.up * parachuteInput.y * num8;
  		zero += base.transform.forward * -1f * parachuteInput.y * num4;
@@ -28,7 +60,14 @@ index 0587cd7..3e52fd8 100644
  			return;
  		}
  	}
-@@ -260,11 +264,17 @@ public class ModuleEvaChute : ModuleParachute
+ 
+ 	public virtual void UpdateSemiDeployedParachuteMovement(Vector3 parachuteInput, Rigidbody kerbalRB)
+ 	{
++		lastChuteInput = parachuteInput;
+ 		Vector3 toDirection = Quaternion.AngleAxis(semiDeployedChuteForwardPitch, base.transform.right) * -base.part.dragVectorDir;
+ 		Quaternion.FromToRotation(base.transform.up, toDirection).ToAngleAxis(out var angle, out var axis);
+ 		if (axis.IsInvalid())
+@@ -260,11 +283,48 @@ public class ModuleEvaChute : ModuleParachute
  		}
  		while (true)
  		{
@@ -38,12 +77,100 @@ index 0587cd7..3e52fd8 100644
  		}
  	}
  
-+	private static void SetChuteAngularVelocity(Rigidbody kerbalRB, Vector3 targetAngularVelocity)
++	private void SetChuteAngularVelocity(Rigidbody kerbalRB, Vector3 targetAngularVelocity)
 +	{
++		if (chuteRigidbody != kerbalRB)
++		{
++			RestoreChuteAngularVelocityLimit();
++			chuteRigidbody = kerbalRB;
++			previousMaxAngularVelocity = kerbalRB.maxAngularVelocity;
++		}
++		kerbalRB.maxAngularVelocity = maxChuteAngularSpeed;
++		targetAngularVelocity = Vector3.ClampMagnitude(targetAngularVelocity, maxChuteAngularSpeed);
++		lastChuteTargetAngularVelocity = targetAngularVelocity;
++		if (!chuteAngularVelocityInitialized || commandedChuteAngularVelocity.IsInvalid())
++		{
++			commandedChuteAngularVelocity = Vector3.ClampMagnitude(kerbalRB.angularVelocity, maxChuteAngularSpeed);
++			chuteAngularVelocityInitialized = true;
++		}
 +		float maxDistanceDelta = maxChuteAngularAcceleration * Time.fixedDeltaTime;
-+		kerbalRB.angularVelocity = Vector3.MoveTowards(kerbalRB.angularVelocity, targetAngularVelocity, maxDistanceDelta);
++		commandedChuteAngularVelocity = Vector3.MoveTowards(commandedChuteAngularVelocity, targetAngularVelocity, maxDistanceDelta);
++		if (Time.unscaledTime >= nextChuteTelemetryTime)
++		{
++			nextChuteTelemetryTime = Time.unscaledTime + 0.25f;
++			Debug.Log("[EVA Chute Control] input=" + lastChuteInput.ToString("F3") + " target=" + lastChuteTargetAngularVelocity.ToString("F3") + " command=" + commandedChuteAngularVelocity.ToString("F3") + " actual=" + kerbalRB.angularVelocity.ToString("F3") + " max=" + kerbalRB.maxAngularVelocity.ToString("F3") + " height=" + base.vessel.heightFromTerrain.ToString("F1"));
++		}
++		kerbalRB.angularVelocity = commandedChuteAngularVelocity;
++	}
++
++	private void RestoreChuteAngularVelocityLimit()
++	{
++		if (chuteRigidbody != null)
++		{
++			chuteRigidbody.maxAngularVelocity = previousMaxAngularVelocity;
++			chuteRigidbody = null;
++		}
++		chuteAngularVelocityInitialized = false;
++		commandedChuteAngularVelocity = Vector3.zero;
 +	}
 +
  	public bool CanCrewMemberUseParachute(ProtoCrewMember crewMember)
  	{
  		if (inventory != null)
+@@ -421,6 +481,7 @@ public class ModuleEvaChute : ModuleParachute
+ 
+ 	public override void CutParachute()
+ 	{
++		RestoreChuteAngularVelocityLimit();
+ 		if (deploymentState == deploymentStates.CUT)
+ 		{
+ 			return;
+diff --git a/Assets/Scripts/Recovered/ModuleLiftingSurface.cs b/Assets/Scripts/Recovered/ModuleLiftingSurface.cs
+index 5e232b8..bb5e014 100644
+--- a/Assets/Scripts/Recovered/ModuleLiftingSurface.cs
++++ b/Assets/Scripts/Recovered/ModuleLiftingSurface.cs
+@@ -112,6 +112,8 @@ public class ModuleLiftingSurface : PartModule, ILiftProvider
+ 
+ 	private List<AdjusterLiftingSurfaceBase> adjusterCache = new List<AdjusterLiftingSurfaceBase>();
+ 
++	private bool applyForceAtCenterOfMass;
++
+ 	private static string cacheAutoLOC_6003045;
+ 
+ 	public bool DisableBodyLift => disableBodyLift;
+@@ -128,6 +130,7 @@ public class ModuleLiftingSurface : PartModule, ILiftProvider
+ 	public override void OnStart(StartState state)
+ 	{
+ 		liftScalar = 0f;
++		applyForceAtCenterOfMass = base.part.FindModuleImplementing<ModuleEvaChute>() != null;
+ 		liftField.guiUnits = Localizer.Format(liftField.guiUnits);
+ 		dragField.guiUnits = Localizer.Format(dragField.guiUnits);
+ 		if (!string.IsNullOrEmpty(transformName))
+@@ -233,11 +236,25 @@ public class ModuleLiftingSurface : PartModule, ILiftProvider
+ 							SetupCoefficients(pointVelocity, out nVel, out liftVector, out liftDot, out var num2);
+ 							liftForce = GetLiftVector(liftVector, liftDot, num2, Qlift, (float)base.part.machNumber);
+ 							liftForce = ApplyLiftForceAdjustments(liftForce);
+-							base.part.AddForceAtPosition(liftForce, base.part.partTransform.TransformPoint(base.part.CoLOffset));
++							if (applyForceAtCenterOfMass)
++							{
++								base.part.AddForce(liftForce);
++							}
++							else
++							{
++								base.part.AddForceAtPosition(liftForce, base.part.partTransform.TransformPoint(base.part.CoLOffset));
++							}
+ 							if (useInternalDragModel)
+ 							{
+ 								dragForce = GetDragVector(nVel, num2, Qdrag);
+-								base.part.AddForceAtPosition(dragForce, base.part.partTransform.TransformPoint(base.part.CoPOffset));
++								if (applyForceAtCenterOfMass)
++								{
++									base.part.AddForce(dragForce);
++								}
++								else
++								{
++									base.part.AddForceAtPosition(dragForce, base.part.partTransform.TransformPoint(base.part.CoPOffset));
++								}
+ 							}
+ 							UpdateAeroDisplay(Color.blue);
+ 							return;
