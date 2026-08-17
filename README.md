@@ -13,113 +13,6 @@ and reconstructs a playable Universal/Apple Silicon KSP in a new sibling folder
 named `KSPNative`. It also installs the validated ModuleManager, Harmony, Shabby,
 Aluminium, and `000_AluminiumTextureLoader` baseline.
 
-## Mods that probably work
-
-The following mods are present in the current tested `KSP ARM Modded/GameData`
-install. This is a compatibility lead, not a guarantee that every feature works.
-Stock `Squad` folders, Aluminium itself, and generated cache/config files are
-excluded from the list.
-
-- `000_ClickThroughBlocker`
-- `000_Harmony`
-- `000_KSPBurst`
-- `000_NiakoUtils`
-- `000_Toolbar`
-- `001_DuckweedUtils`
-- `001_ToolbarControl`
-- `ARPIcons`
-- `Astrogator`
-- `AutoQuickSaveSystem`
-- `B9PartSwitch`
-- `BetterBurnTime`
-- `BetterLoadSaveGame`
-- `BetterTimeWarp`
-- `BonVoyage`
-- `CTTP`
-- `Chatterer`
-- `CommunityCategoryKit`
-- `CommunityResourcePack`
-- `CommunityTechTree`
-- `ConformalDecals`
-- `ContractConfigurator`
-- `ContractPacks`
-- `CrewRandR`
-- `CustomBarnKit`
-- `DMagicOrbitalScience`
-- `DatedQuickSaves`
-- `DistantObject`
-- `EasyVesselSwitch`
-- `ExtraplanetaryLaunchpads`
-- `HUDReplacer`
-- `KAS`
-- `KGEx`
-- `KRASH`
-- `KSPCommunityFixes`
-- `KSPTextureLoader`
-- `KSP_PartVolume`
-- `Kartographer`
-- `KcalbelohSystem`
-- `KcalbelohTextures`
-- `KerbalConstructionTime`
-- `KerbalEngineer`
-- `KerbalJointReinforcement`
-- `Kerbalism`
-- `KerbalismConfig`
-- `KerbalismLabExperimentsExpandedContinued`
-- `Kopernicus`
-- `KopernicusExpansion`
-- `MPE`
-- `MagiCore`
-- `MechJeb2`
-- `MechJeb2Patch`
-- `ModularFlightIntegrator`
-- `ModuleManager 4.2.3`
-- `MunksFixes`
-- `NavBallTextureChanger`
-- `NavyFish`
-- `NearFutureProps`
-- `OPM`
-- `ParallaxContinued`
-- `Parallax_StockPlanetTextures`
-- `Parallax_StockScatterTextures`
-- `Parallax_StockTerrainTextures`
-- `PersistentRotation`
-- `PlanetaryBaseInc`
-- `ProbesBeforeCrew`
-- `ProbesBeforeCrewPatch`
-- `RCSBuildAid`
-- `REPOSoftTech`
-- `RationalResources`
-- `RationalResourcesCompanion`
-- `RationalResourcesKerbalism`
-- `ReStock`
-- `ReStockPBR`
-- `ReStockPlus`
-- `ReStockPlusPBR`
-- `ResearchBodiesRediscovered`
-- `Resurfaced`
-- `SCANsat`
-- `Shabby`
-- `ShaderInspector`
-- `Sigma`
-- `SimpleConstruction`
-- `SmokeScreen`
-- `SpaceTuxLibrary`
-- `StageRecovery`
-- `StationPartsExpansionRedux`
-- `SurfaceLights`
-- `TacFuelBalancer`
-- `Technicolor`
-- `TextureRamAudit`
-- `TrackingStationEvolved`
-- `Trajectories`
-- `TriggerTech`
-- `VABOrganizer`
-- `VABOrganizer-Sheepdog`
-- `VABOrganizerJade`
-- `WaypointManager`
-- `WildBlueIndustries`
-- `zzz_Deferred`
 
 It does **not** contain or copy the prepared recovery project from the machine
 where the port was developed. The installer downloads AssetRipper, ILSpy, a
@@ -303,14 +196,6 @@ audited Metal shader set and bootstrap. Its source revision is
 `payload/source/Aluminium/SOURCE-REVISION.txt`. The package uses only the
 Aluminium identity and does not migrate its former mod name.
 
-`000_AluminiumTextureLoader` is the compiled Aluminium fork of upstream
-KSPTextureLoader v1.0.36 commit
-`cda0e0fea05c372369b8464c01035616501d8d28`. The installer carries and checks
-the ready-to-copy package; its readable Unity 2021 and native ARM source patches
-remain under `payload/patches`. The definitive patched worktree is
-`~/Developer/Kerbal/AluminiumTextureLoader`, branch
-`aluminium-unity2021-arm`, commit
-`0ed8b2e8c50fc30ec77248cc30ee4601a7b9985e`.
 
 ## Launch and troubleshooting
 
@@ -332,36 +217,102 @@ The pack intentionally excludes a general ARM development/bootstrap stack,
 CKAN, unrelated mods, diagnostics, and prepared game/project assets. Do not
 redistribute reconstructed KSP assets or the built application.
 
-## Validation performed on this pack
 
-A complete clean invocation on 2026-08-16 passed all 13 stages from the pinned
-Intel KSP input, including both AssetRipper exports, ILSpy patching, canonical
-Sprite repair, fixed-path UGUI bridge generation, Unity import, serialized
-script remapping, and the 18-scene player build. It installed a code-signed
-Universal x86_64/arm64 app at `KSPNative/KSP.app` with the exact packaged
-`000_Aluminium` bootstrap and stock shader hashes.
+## Mods that probably work
 
-A disposable runtime assembled from the clean reconstruction and the exact
-downloaded/patched loader outputs reached `LOADING → MAINMENU → SPACECENTER →
-EDITOR → FLIGHT` with Aluminium actively replacing supported scene materials.
-After restoring the Intel `PlayerIcon.icns` and re-signing, the exact
-icon-complete app launched again and reached GUI-ready `MAINMENU` in 70 seconds.
-On 2026-08-17 the rebuilt stock aerodynamic bundle rendered the white
-airflow/shock shell in `FLIGHT` at 658.6 m/s in dense Kerbin atmosphere; its
-SHA-256 is retained in `PAYLOAD-SHA256.txt`. The optimized Unity 2021 player
-also passed maneuver-node creation and editing with working input, correctly
-shaped handles, and a clipped burn gauge using Aluminium's runtime SoftMask
-repair. The same runtime subsequently confirmed Aluminium's final
-double-sided geometric-lighting replacement for `KSP/Bumped Specular
-(Stencil)`: the Kerbal EVA ram-air canopy renders its stock fabric correctly,
-retains the separate mission-flag decal, and shows none of the superseded
-normal/specular pass's black-and-white Metal aliasing. The rebuilt EVA
-parachute controller also passed sustained and changing steering inputs after
-compound-rate normalization, an independently limited angular command, and a
-PhysX angular-speed cap stabilized the controller. The remaining
-full-deployment failure was isolated to the two EVA lifting surfaces becoming
-active at 1,000 m; their unchanged aerodynamic force is now applied at the
-rigidbody centre of mass for EVA parachutes only. This removes the unintended
-rotational moment without changing ordinary wings or the canopy's
-translational steering authority.
-The disposable runtime is not part of this pack.
+The following mods at least sort of work.
+This is a compatibility lead, not a guarantee that every feature works.
+Stock `Squad` folders, Aluminium itself, and generated cache/config files are
+excluded from the list.
+
+- `ARPIcons`
+- `Astrogator`
+- `AutoQuickSaveSystem`
+- `B9PartSwitch`
+- `BetterBurnTime`
+- `BetterLoadSaveGame`
+- `BetterTimeWarp`
+- `BonVoyage`
+- `CTTP`
+- `Chatterer`
+- `CommunityCategoryKit`
+- `CommunityResourcePack`
+- `CommunityTechTree`
+- `ConformalDecals`
+- `ContractConfigurator`
+- `ContractPacks`
+- `CrewRandR`
+- `CustomBarnKit`
+- `DMagicOrbitalScience`
+- `DatedQuickSaves`
+- `DistantObject`
+- `EasyVesselSwitch`
+- `ExtraplanetaryLaunchpads`
+- `HUDReplacer`
+- `KAS`
+- `KGEx`
+- `KRASH`
+- `KSPCommunityFixes`
+- `KSPTextureLoader`
+- `KSP_PartVolume`
+- `Kartographer`
+- `KcalbelohSystem`
+- `KcalbelohTextures`
+- `KerbalConstructionTime`
+- `KerbalEngineer`
+- `KerbalJointReinforcement`
+- `Kerbalism`
+- `KerbalismConfig`
+- `KerbalismLabExperimentsExpandedContinued`
+- `Kopernicus`
+- `KopernicusExpansion`
+- `MPE`
+- `MagiCore`
+- `MechJeb2`
+- `ModularFlightIntegrator`
+- `ModuleManager 4.2.3`
+- `MunksFixes`
+- `NavBallTextureChanger`
+- `NavyFish`
+- `NearFutureProps`
+- `OPM`
+- `ParallaxContinued`
+- `Parallax_StockPlanetTextures`
+- `Parallax_StockScatterTextures`
+- `Parallax_StockTerrainTextures`
+- `PersistentRotation`
+- `PlanetaryBaseInc`
+- `ProbesBeforeCrew`
+- `ProbesBeforeCrewPatch`
+- `RCSBuildAid`
+- `REPOSoftTech`
+- `RationalResources`
+- `RationalResourcesCompanion`
+- `RationalResourcesKerbalism`
+- `ReStock`
+- `ReStockPBR`
+- `ReStockPlus`
+- `ReStockPlusPBR`
+- `Resurfaced`
+- `SCANsat`
+- `Shabby`
+- `ShaderInspector`
+- `Sigma`
+- `SimpleConstruction`
+- `SmokeScreen`
+- `SpaceTuxLibrary`
+- `StageRecovery`
+- `StationPartsExpansionRedux`
+- `SurfaceLights`
+- `TacFuelBalancer`
+- `Technicolor`
+- `TextureRamAudit`
+- `TrackingStationEvolved`
+- `Trajectories`
+- `TriggerTech`
+- `VABOrganizer`
+- `VABOrganizer-Sheepdog`
+- `VABOrganizerJade`
+- `WaypointManager`
+- `WildBlueIndustries`
+- `zzz_Deferred`
