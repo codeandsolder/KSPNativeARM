@@ -13,6 +13,114 @@ and reconstructs a playable Universal/Apple Silicon KSP in a new sibling folder
 named `KSPNative`. It also installs the validated ModuleManager, Harmony, Shabby,
 Aluminium, and `000_AluminiumTextureLoader` baseline.
 
+## Mods that probably work
+
+The following mods are present in the current tested `KSP ARM Modded/GameData`
+install. This is a compatibility lead, not a guarantee that every feature works.
+Stock `Squad` folders, Aluminium itself, and generated cache/config files are
+excluded from the list.
+
+- `000_ClickThroughBlocker`
+- `000_Harmony`
+- `000_KSPBurst`
+- `000_NiakoUtils`
+- `000_Toolbar`
+- `001_DuckweedUtils`
+- `001_ToolbarControl`
+- `ARPIcons`
+- `Astrogator`
+- `AutoQuickSaveSystem`
+- `B9PartSwitch`
+- `BetterBurnTime`
+- `BetterLoadSaveGame`
+- `BetterTimeWarp`
+- `BonVoyage`
+- `CTTP`
+- `Chatterer`
+- `CommunityCategoryKit`
+- `CommunityResourcePack`
+- `CommunityTechTree`
+- `ConformalDecals`
+- `ContractConfigurator`
+- `ContractPacks`
+- `CrewRandR`
+- `CustomBarnKit`
+- `DMagicOrbitalScience`
+- `DatedQuickSaves`
+- `DistantObject`
+- `EasyVesselSwitch`
+- `ExtraplanetaryLaunchpads`
+- `HUDReplacer`
+- `KAS`
+- `KGEx`
+- `KRASH`
+- `KSPCommunityFixes`
+- `KSPTextureLoader`
+- `KSP_PartVolume`
+- `Kartographer`
+- `KcalbelohSystem`
+- `KcalbelohTextures`
+- `KerbalConstructionTime`
+- `KerbalEngineer`
+- `KerbalJointReinforcement`
+- `Kerbalism`
+- `KerbalismConfig`
+- `KerbalismLabExperimentsExpandedContinued`
+- `Kopernicus`
+- `KopernicusExpansion`
+- `MPE`
+- `MagiCore`
+- `MechJeb2`
+- `MechJeb2Patch`
+- `ModularFlightIntegrator`
+- `ModuleManager 4.2.3`
+- `MunksFixes`
+- `NavBallTextureChanger`
+- `NavyFish`
+- `NearFutureProps`
+- `OPM`
+- `ParallaxContinued`
+- `Parallax_StockPlanetTextures`
+- `Parallax_StockScatterTextures`
+- `Parallax_StockTerrainTextures`
+- `PersistentRotation`
+- `PlanetaryBaseInc`
+- `ProbesBeforeCrew`
+- `ProbesBeforeCrewPatch`
+- `RCSBuildAid`
+- `REPOSoftTech`
+- `RationalResources`
+- `RationalResourcesCompanion`
+- `RationalResourcesKerbalism`
+- `ReStock`
+- `ReStockPBR`
+- `ReStockPlus`
+- `ReStockPlusPBR`
+- `ResearchBodiesRediscovered`
+- `Resurfaced`
+- `SCANsat`
+- `Shabby`
+- `ShaderInspector`
+- `Sigma`
+- `SimpleConstruction`
+- `SmokeScreen`
+- `SpaceTuxLibrary`
+- `StageRecovery`
+- `StationPartsExpansionRedux`
+- `SurfaceLights`
+- `TacFuelBalancer`
+- `Technicolor`
+- `TextureRamAudit`
+- `TrackingStationEvolved`
+- `Trajectories`
+- `TriggerTech`
+- `VABOrganizer`
+- `VABOrganizer-Sheepdog`
+- `VABOrganizerJade`
+- `WaypointManager`
+- `WildBlueIndustries`
+- `zzz_Deferred`
+
 It does **not** contain or copy the prepared recovery project from the machine
 where the port was developed. The installer downloads AssetRipper, ILSpy, a
 standalone .NET runtime, UABEA, HarmonyKSP, Lib.Harmony, Shabby, and
