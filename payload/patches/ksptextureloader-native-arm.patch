@@ -1,0 +1,32 @@
+diff --git a/src/KSPTextureLoader/TextureLoader.cs b/src/KSPTextureLoader/TextureLoader.cs
+index f61ebf3..4f5530c 100644
+--- a/src/KSPTextureLoader/TextureLoader.cs
++++ b/src/KSPTextureLoader/TextureLoader.cs
+@@ -1,6 +1,7 @@
+ using System;
+ using System.Collections.Generic;
+ using System.Linq;
++using System.Runtime.InteropServices;
+ using KSPTextureLoader.Async;
+ using UnityEngine;
+ 
+@@ -29,6 +30,19 @@ public partial class TextureLoader : MonoBehaviour
+ 
+     void Awake()
+     {
++        if (
++            Application.platform != RuntimePlatform.OSXPlayer
++            || RuntimeInformation.ProcessArchitecture != Architecture.Arm64
++        )
++        {
++            Debug.Log(
++                $"[AluminiumTextureLoader] Disabled: requires native macOS arm64 KSP "
++                    + $"(process architecture {RuntimeInformation.ProcessArchitecture})."
++            );
++            enabled = false;
++            return;
++        }
++
+         if (Instance != null)
+         {
+             DestroyImmediate(this);

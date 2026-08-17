@@ -1,0 +1,6 @@
+KSPNative clean-room reconstruction pack
+Format: 3
+Target game: KSP 1.12.5 build 03190 (Intel macOS source)
+Target editor: Unity 2021.3.45f2 + Mac Build Support (user-installed)
+Output: new sibling KSPNative/KSP.app, Universal macOS, Aluminium baseline
+Recovery inputs: downloaded AssetRipper/ILSpy/.NET/UABEA/Harmony/Shabby/ModuleManager plus this pack's patches

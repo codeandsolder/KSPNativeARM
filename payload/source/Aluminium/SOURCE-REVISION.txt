@@ -1,0 +1,12 @@
+Aluminium source revision: 3b4d644bdfc99d025158deb2a413a0a43d1189ea
+Definitive worktree: ~/Developer/Kerbal/Aluminium
+Definitive local shader references: ~/Developer/Kerbal/Unity2019ShaderReferences
+
+This is the complete tracked source tree for that revision, including the
+retained 2026-08-17 Deferred Metal bundle routing fix, the recovered stock
+aerodynamic airflow shaders, the maneuver/SoftMask UI repairs, the low-quality
+PQS reverse-alpha terrain fix, the EVA parachute fabric shader, and the
+relocation-safe Unity 2019 reference path.
+Git metadata, generated Unity Library/cache files, virtual environments, and
+machine-local reference assets are deliberately excluded; the rebuilt plugin
+is retained for the ready-to-copy installer payload.

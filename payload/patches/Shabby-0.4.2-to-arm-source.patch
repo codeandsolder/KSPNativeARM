@@ -1,0 +1,2956 @@
+diff --git a/.github/workflows/build.yml b/.github/workflows/build.yml
+index 99776ef..324f16c 100644
+--- a/.github/workflows/build.yml
++++ b/.github/workflows/build.yml
+@@ -24,9 +24,9 @@ jobs:
+         uses: drewcassidy/yaclog@1.5.0
+         id: yaclog-show
+ 
+-      - uses: KSPModdingLibs/KSPBuildTools/.github/actions/setup-ckan@0.0.2
++      - uses: KSPModdingLibs/KSPBuildTools/.github/actions/setup-ckan@0.0.4
+ 
+-      - uses: KSPModdingLibs/KSPBuildTools/.github/actions/compile@0.0.2
++      - uses: KSPModdingLibs/KSPBuildTools/.github/actions/compile@0.0.4
+         with:
+           ksp-zip-url: https://github.com/KSPModdingLibs/KSPLibs/raw/main/KSP-1.12.5.zip
+ 
+@@ -36,7 +36,7 @@ jobs:
+           mod-name: Shabby
+           output-path: GameData/Shabby/shabby-version.cfg
+ 
+-      - uses: KSPModdingLibs/KSPBuildTools/.github/actions/assemble-release@0.0.2
++      - uses: KSPModdingLibs/KSPBuildTools/.github/actions/assemble-release@0.0.4
+         id: assemble-release
+         with:
+           output-file-name: 'Shabby'
+diff --git a/Source/.editorconfig b/Source/.editorconfig
+index 6888e78..e841115 100644
+--- a/Source/.editorconfig
++++ b/Source/.editorconfig
+@@ -4,7 +4,7 @@ csharp_space_around_binary_operators = before_and_after
+ csharp_using_directive_placement = outside_namespace:silent
+ csharp_prefer_simple_using_statement = true:suggestion
+ csharp_prefer_braces = true:silent
+-csharp_style_namespace_declarations = block_scoped:silent
++csharp_style_namespace_declarations = file_scoped:none
+ csharp_style_expression_bodied_methods = false:silent
+ csharp_style_expression_bodied_constructors = false:silent
+ csharp_style_expression_bodied_operators = false:silent
+@@ -26,7 +26,7 @@ csharp_style_deconstructed_variable_declaration = true:suggestion
+ csharp_style_unused_value_assignment_preference = discard_variable:suggestion
+ csharp_style_unused_value_expression_statement_preference = discard_variable:silent
+ csharp_prefer_static_local_function = true:suggestion
+-csharp_new_line_before_open_brace = accessors,anonymous_methods,anonymous_types,lambdas,methods,properties,types
++csharp_new_line_before_open_brace = accessors, anonymous_methods, anonymous_types, lambdas, methods, properties, types
+ csharp_new_line_before_else = false
+ csharp_new_line_before_catch = false
+ csharp_new_line_before_finally = false
+@@ -53,31 +53,31 @@ dotnet_naming_rule.non_field_members_should_be_pascal_case.style = pascal_case
+ 
+ dotnet_naming_symbols.interface.applicable_kinds = interface
+ dotnet_naming_symbols.interface.applicable_accessibilities = public, internal, private, protected, protected_internal, private_protected
+-dotnet_naming_symbols.interface.required_modifiers = 
++dotnet_naming_symbols.interface.required_modifiers =
+ 
+ dotnet_naming_symbols.types.applicable_kinds = class, struct, interface, enum
+ dotnet_naming_symbols.types.applicable_accessibilities = public, internal, private, protected, protected_internal, private_protected
+-dotnet_naming_symbols.types.required_modifiers = 
++dotnet_naming_symbols.types.required_modifiers =
+ 
+ dotnet_naming_symbols.non_field_members.applicable_kinds = property, event, method
+ dotnet_naming_symbols.non_field_members.applicable_accessibilities = public, internal, private, protected, protected_internal, private_protected
+-dotnet_naming_symbols.non_field_members.required_modifiers = 
++dotnet_naming_symbols.non_field_members.required_modifiers =
+ 
+ # Naming styles
+ 
+ dotnet_naming_style.begins_with_i.required_prefix = I
+-dotnet_naming_style.begins_with_i.required_suffix = 
+-dotnet_naming_style.begins_with_i.word_separator = 
++dotnet_naming_style.begins_with_i.required_suffix =
++dotnet_naming_style.begins_with_i.word_separator =
+ dotnet_naming_style.begins_with_i.capitalization = pascal_case
+ 
+-dotnet_naming_style.pascal_case.required_prefix = 
+-dotnet_naming_style.pascal_case.required_suffix = 
+-dotnet_naming_style.pascal_case.word_separator = 
++dotnet_naming_style.pascal_case.required_prefix =
++dotnet_naming_style.pascal_case.required_suffix =
++dotnet_naming_style.pascal_case.word_separator =
+ dotnet_naming_style.pascal_case.capitalization = pascal_case
+ 
+-dotnet_naming_style.pascal_case.required_prefix = 
+-dotnet_naming_style.pascal_case.required_suffix = 
+-dotnet_naming_style.pascal_case.word_separator = 
++dotnet_naming_style.pascal_case.required_prefix =
++dotnet_naming_style.pascal_case.required_suffix =
++dotnet_naming_style.pascal_case.word_separator =
+ dotnet_naming_style.pascal_case.capitalization = pascal_case
+ dotnet_style_operator_placement_when_wrapping = beginning_of_line
+ tab_width = 4
+diff --git a/Source/DynamicProperties/Disposable.cs b/Source/DynamicProperties/Disposable.cs
+new file mode 100644
+index 0000000..01800a0
+--- /dev/null
++++ b/Source/DynamicProperties/Disposable.cs
+@@ -0,0 +1,39 @@
++using System;
++using KSPBuildTools;
++
++namespace Shabby.DynamicProperties;
++
++public abstract class Disposable : IDisposable
++{
++	protected virtual bool IsUnused() => false;
++
++	protected abstract void OnDispose();
++
++	private bool _disposed = false;
++
++	private void HandleDispose(bool disposing)
++	{
++		if (_disposed) return;
++
++		if (disposing) {
++			Log.Debug($"disposing {GetType().Name} instance {GetHashCode()}");
++			OnDispose();
++		} else if (!IsUnused()) {
++			Log.Warning(
++				$"active {GetType().Name} instance {GetHashCode()} was not disposed");
++		}
++
++		_disposed = true;
++	}
++
++	public void Dispose()
++	{
++		HandleDispose(true);
++		GC.SuppressFinalize(this);
++	}
++
++	~Disposable()
++	{
++		HandleDispose(false);
++	}
++}
+diff --git a/Source/DynamicProperties/MaterialPropertyManager.cs b/Source/DynamicProperties/MaterialPropertyManager.cs
+new file mode 100644
+index 0000000..40392c2
+--- /dev/null
++++ b/Source/DynamicProperties/MaterialPropertyManager.cs
+@@ -0,0 +1,177 @@
++#nullable enable
++
++using System.Collections.Generic;
++using KSPBuildTools;
++using UnityEngine;
++
++namespace Shabby.DynamicProperties;
++
++[KSPAddon(KSPAddon.Startup.EveryScene, false)]
++public sealed class MaterialPropertyManager : MonoBehaviour
++{
++	#region Fields
++
++	public static MaterialPropertyManager? Instance { get; private set; }
++
++	private readonly Dictionary<Renderer, PropsCascade> rendererCascades = [];
++
++	private readonly List<Props> propsLateUpdateQueue = [];
++
++	#endregion
++
++	#region Lifecycle
++
++	private MaterialPropertyManager()
++	{
++	}
++
++	private void Awake()
++	{
++		if (Instance != null) {
++			DestroyImmediate(this);
++			return;
++		}
++
++		name = nameof(MaterialPropertyManager);
++		Instance = this;
++	}
++
++	private void OnDestroy()
++	{
++		if (Instance != this) return;
++
++		Instance = null;
++		foreach (var cascade in rendererCascades.Values) cascade.Dispose();
++		MpbCompilerCache.CheckCleared();
++
++		// Poor man's GC :'(
++		PartPatch.CheckCleared();
++		MaterialColorUpdaterPatch.CheckCleared();
++		ModuleColorChangerPatch.CheckCleared();
++		FairingPanelPatch.CheckCleared();
++
++		this.LogMessage("destroyed");
++	}
++
++	#endregion
++
++	#region Public API
++
++	public bool Set(Renderer renderer, Props props)
++	{
++		if (!CheckRendererAlive(renderer)) return false;
++
++		if (!rendererCascades.TryGetValue(renderer, out var cascade)) {
++			rendererCascades[renderer] = cascade = new PropsCascade(renderer);
++		}
++
++		return cascade.Add(props);
++	}
++
++	public bool Unset(Renderer renderer, Props props)
++	{
++		if (!CheckRendererAlive(renderer)) return false;
++		if (!rendererCascades.TryGetValue(renderer, out var cascade)) return false;
++		return cascade.Remove(props);
++	}
++
++	public bool Unregister(Renderer renderer)
++	{
++		if (renderer.IsNullref()) return false;
++		if (!rendererCascades.Remove(renderer, out var cascade)) return false;
++		if (renderer.IsDestroyed()) this.LogDebug($"destroyed renderer {renderer.GetHashCode()}");
++		cascade.Dispose();
++		return true;
++	}
++
++	/// Get a reference to the `Props` instance containing the stock properties of the given
++	/// `part` (namely, `_Opacity`, `_RimFalloff`, and `_RimColor`).
++	/// The returned instance must not be written to.
++	public Props? GetStockPropsForPart(Part part) => PartPatch.Props.GetValueOrDefault(part);
++
++	/// Get the part's current `_TemperatureColor` property, if it is set (only in flight).
++	public Color? GetStockTemperatureColorForPart(Part part)
++	{
++		if (!MaterialColorUpdaterPatch.Props.TryGetValue(part.temperatureRenderer, out var props)) {
++			return null;
++		}
++
++		if (!props.HasColor(PhysicsGlobals.temperaturePropertyID)) return null;
++		return props.GetColorOrDefault(PhysicsGlobals.temperaturePropertyID);
++	}
++
++	public static void RegisterPropertyNamesForDebugLogging(params string[] properties)
++	{
++		foreach (var property in properties) PropIdToName.Register(property);
++	}
++
++	#endregion
++
++	private bool CheckRendererAlive(Renderer renderer)
++	{
++		if (renderer.IsNullref()) {
++			Log.LogError(this, "renderer reference is null");
++			return false;
++		}
++
++		if (renderer.IsDestroyed()) {
++			this.LogWarning($"cannot modify destroyed renderer {renderer.GetHashCode()}");
++			Unregister(renderer);
++			return false;
++		}
++
++		return true;
++	}
++
++	private readonly List<Renderer> _destroyedRenderers = [];
++
++	internal void CheckRemoveDestroyedRenderers()
++	{
++		foreach (var renderer in rendererCascades.Keys) {
++			if (renderer.IsDestroyed()) _destroyedRenderers.Add(renderer);
++		}
++
++		foreach (var destroyed in _destroyedRenderers) Unregister(destroyed);
++		_destroyedRenderers.Clear();
++	}
++
++	/// Public API equivalent is calling `Props.Dispose`.
++	internal void Unregister(Props props)
++	{
++		foreach (var (renderer, cascade) in rendererCascades) {
++			if (!renderer.IsDestroyed()) cascade.Remove(props);
++		}
++
++		CheckRemoveDestroyedRenderers();
++	}
++
++	private bool _propsUpdateScheduled = false;
++	private static readonly WaitForEndOfFrame WfEoF = new();
++
++	private IEnumerator<YieldInstruction> Co_PropsLateUpdate()
++	{
++		yield return WfEoF;
++
++		foreach (var props in propsLateUpdateQueue) {
++			if (props.NeedsEntriesUpdate) {
++				props.OnEntriesChanged?.Invoke(props);
++			} else if (props.NeedsValueUpdate) {
++				props.OnValueChanged?.Invoke(props, null);
++			}
++
++			props.SuppressEagerUpdate =
++				props.NeedsEntriesUpdate = props.NeedsValueUpdate = false;
++		}
++
++		propsLateUpdateQueue.Clear();
++		_propsUpdateScheduled = false;
++	}
++
++	internal void ScheduleLateUpdate(Props props)
++	{
++		propsLateUpdateQueue.Add(props);
++		if (_propsUpdateScheduled) return;
++		StartCoroutine(Co_PropsLateUpdate());
++		_propsUpdateScheduled = true;
++	}
++}
+diff --git a/Source/DynamicProperties/MpbCompiler.cs b/Source/DynamicProperties/MpbCompiler.cs
+new file mode 100644
+index 0000000..152ee71
+--- /dev/null
++++ b/Source/DynamicProperties/MpbCompiler.cs
+@@ -0,0 +1,140 @@
++#nullable enable
++
++using System.Collections.Generic;
++using System.Runtime.CompilerServices;
++using KSPBuildTools;
++using UnityEngine;
++
++namespace Shabby.DynamicProperties;
++
++internal class MpbCompiler : Disposable
++{
++	#region Fields
++
++	/// Immutable.
++	internal readonly SortedSet<Props> Cascade;
++
++	private readonly HashSet<Renderer> managedRenderers = [];
++	private readonly MaterialPropertyBlock mpb = new();
++	private readonly Dictionary<int, Props> idManagers = [];
++
++	private static readonly MaterialPropertyBlock EmptyMpb = new();
++
++	#endregion
++
++	internal MpbCompiler(SortedSet<Props> cascade)
++	{
++		MaterialPropertyManager.Instance?.LogDebug(
++			$"new MpbCompiler instance {RuntimeHelpers.GetHashCode(this)}");
++
++		Cascade = cascade;
++		RebuildManagerMap();
++		RewriteMpb();
++		foreach (var props in Cascade) {
++			props.OnValueChanged += OnPropsValueChanged;
++			props.OnEntriesChanged += OnPropsEntriesChanged;
++		}
++	}
++
++	#region Renderer registration
++
++	internal void Register(Renderer renderer)
++	{
++		managedRenderers.Add(renderer);
++		Apply(renderer);
++	}
++
++	internal void Unregister(Renderer renderer)
++	{
++		managedRenderers.Remove(renderer);
++		if (!renderer.IsDestroyed()) renderer.SetPropertyBlock(EmptyMpb);
++
++		if (managedRenderers.Count > 0) return;
++		Log.Debug(
++			$"last renderer unregistered from MpbCompiler instance {RuntimeHelpers.GetHashCode(this)}");
++		MpbCompilerCache.Remove(this);
++	}
++
++	#endregion
++
++	#region Props updates
++
++	private void RebuildManagerMap()
++	{
++		idManagers.Clear();
++		foreach (var props in Cascade) {
++			foreach (var id in props.ManagedIds) {
++				idManagers[id] = props;
++			}
++		}
++	}
++
++	private void OnPropsEntriesChanged(Props props)
++	{
++		RebuildManagerMap();
++		RewriteMpb();
++		ApplyAll();
++	}
++
++	private void OnPropsValueChanged(Props props, int? id)
++	{
++		WriteMpb(props, id);
++		ApplyAll();
++	}
++
++	#endregion
++
++	#region Apply
++
++	[MethodImpl(MethodImplOptions.AggressiveInlining)]
++	private void WriteMpb(Props props, int? id)
++	{
++		if (id.HasValue) {
++			var changedId = id.GetValueOrDefault();
++			if (idManagers[changedId] != props) return;
++			props.Write(changedId, mpb);
++		} else {
++			foreach (var (managedId, managingProps) in idManagers) {
++				if (props != managingProps) continue;
++				props.Write(managedId, mpb);
++			}
++		}
++	}
++
++	[MethodImpl(MethodImplOptions.AggressiveInlining)]
++	private void RewriteMpb()
++	{
++		mpb.Clear();
++		foreach (var (id, props) in idManagers) props.Write(id, mpb);
++	}
++
++	[MethodImpl(MethodImplOptions.AggressiveInlining)]
++	private void Apply(Renderer renderer) => renderer.SetPropertyBlock(mpb);
++
++	private void ApplyAll()
++	{
++		var hasDestroyedRenderer = false;
++
++		foreach (var renderer in managedRenderers) {
++			if (renderer.IsDestroyed()) {
++				hasDestroyedRenderer = true;
++			} else {
++				Apply(renderer);
++			}
++		}
++
++		if (hasDestroyedRenderer) MaterialPropertyManager.Instance?.CheckRemoveDestroyedRenderers();
++	}
++
++	#endregion
++
++	protected override bool IsUnused() => managedRenderers.Count == 0;
++
++	protected override void OnDispose()
++	{
++		foreach (var props in Cascade) {
++			props.OnEntriesChanged -= OnPropsEntriesChanged;
++			props.OnValueChanged -= OnPropsValueChanged;
++		}
++	}
++}
+diff --git a/Source/DynamicProperties/MpbCompilerCache.cs b/Source/DynamicProperties/MpbCompilerCache.cs
+new file mode 100644
+index 0000000..3576592
+--- /dev/null
++++ b/Source/DynamicProperties/MpbCompilerCache.cs
+@@ -0,0 +1,51 @@
++using System;
++using System.Collections.Generic;
++using System.Runtime.CompilerServices;
++using KSPBuildTools;
++
++namespace Shabby.DynamicProperties;
++
++internal static class MpbCompilerCache
++{
++	private static readonly IEqualityComparer<SortedSet<Props>> CacheKeyComparer =
++		SortedSet<Props>.CreateSetComparer(); // Object equality is fine.
++
++	private static readonly Dictionary<SortedSet<Props>, MpbCompiler> Cache =
++		new(CacheKeyComparer);
++
++	internal static MpbCompiler Get(SortedSet<Props> cascade)
++	{
++		if (Cache.TryGetValue(cascade, out var compiler)) {
++			MaterialPropertyManager.Instance?.LogDebug(
++				$"MpbCompiler cache hit instance {RuntimeHelpers.GetHashCode(compiler)}");
++			return compiler;
++		}
++
++		// Don't accidentally mutate the cache key...
++		var clonedCascade = new SortedSet<Props>(cascade);
++		compiler = new MpbCompiler(clonedCascade);
++#if DEBUG
++		if (!(!ReferenceEquals(cascade, compiler.Cascade) &&
++		      CacheKeyComparer.Equals(cascade, compiler.Cascade))) {
++			throw new InvalidOperationException("cache key equality check failed");
++		}
++#endif
++		Cache[compiler.Cascade] = compiler;
++		return compiler;
++	}
++
++	internal static void Remove(MpbCompiler entry)
++	{
++		Cache.Remove(entry.Cascade);
++		entry.Dispose();
++	}
++
++	internal static void CheckCleared()
++	{
++		if (Cache.Count == 0) return;
++
++		Log.Error($"{Cache.Count} MpbCompilers were not disposed; forcing removal");
++		foreach (var compiler in Cache.Values) compiler.Dispose();
++		Cache.Clear();
++	}
++}
+diff --git a/Source/DynamicProperties/Patches/FairingPanelPatch.cs b/Source/DynamicProperties/Patches/FairingPanelPatch.cs
+new file mode 100644
+index 0000000..92505ad
+--- /dev/null
++++ b/Source/DynamicProperties/Patches/FairingPanelPatch.cs
+@@ -0,0 +1,38 @@
++using HarmonyLib;
++using ProceduralFairings;
++
++namespace Shabby.DynamicProperties;
++
++[HarmonyPatch(typeof(FairingPanel))]
++internal class FairingPanelPatch : StockPatchBase<FairingPanel>
++{
++	[HarmonyPrefix]
++	[HarmonyPatch(nameof(FairingPanel.SetOpacity))]
++	private static bool SetOpacity_Transpiler(FairingPanel __instance, float o)
++	{
++		__instance.opacity = o;
++
++		if (!Props.TryGetValue(__instance, out var props)) {
++			props = Props[__instance] = new Props(0);
++			MaterialPropertyManager.Instance?.Set(__instance.mr, props);
++			if (__instance.attachedFlagParts is { Count: > 0 }) {
++				foreach (var flagPart in __instance.attachedFlagParts) {
++					foreach (var flagRenderer in flagPart.flagMeshRenderers) {
++						MaterialPropertyManager.Instance?.Set(flagRenderer, props);
++					}
++				}
++			}
++		}
++
++		props.SetFloat(PropertyIDs._Opacity, o);
++
++		return false;
++	}
++
++	[HarmonyPostfix]
++	[HarmonyPatch(nameof(FairingPanel.Despawn))]
++	private static void FairingPanel_Despawn(FairingPanel __instance)
++	{
++		if (Props.Remove(__instance, out var props)) props.Dispose();
++	}
++}
+diff --git a/Source/DynamicProperties/Patches/MaterialColorUpdaterPatch.cs b/Source/DynamicProperties/Patches/MaterialColorUpdaterPatch.cs
+new file mode 100644
+index 0000000..4bd8bb3
+--- /dev/null
++++ b/Source/DynamicProperties/Patches/MaterialColorUpdaterPatch.cs
+@@ -0,0 +1,123 @@
++using System.Collections.Generic;
++using System.Reflection.Emit;
++using HarmonyLib;
++using UnityEngine;
++
++namespace Shabby.DynamicProperties;
++
++[HarmonyPatch(typeof(MaterialColorUpdater))]
++internal class MaterialColorUpdaterPatch : StockPatchBase<MaterialColorUpdater>
++{
++	[HarmonyPostfix]
++	[HarmonyPatch("CreateRendererList")]
++	private static void MaterialColorUpdater_CreateRendererList_Postfix(
++		MaterialColorUpdater __instance)
++	{
++		var props = Props[__instance] = new Props(int.MinValue + 1);
++		foreach (var renderer in __instance.renderers) {
++			MaterialPropertyManager.Instance?.Set(renderer, props);
++		}
++	}
++
++	private static void Update_SetProperty(MaterialColorUpdater mcu)
++	{
++		Props[mcu].SetColor(mcu.propertyID, mcu.setColor);
++	}
++
++	[HarmonyTranspiler]
++	[HarmonyPatch(nameof(MaterialColorUpdater.Update))]
++	private static IEnumerable<CodeInstruction> Update_Transpiler(
++		IEnumerable<CodeInstruction> insns)
++	{
++		var MPB_SetColor = AccessTools.Method(
++			typeof(MaterialPropertyBlock),
++			nameof(MaterialPropertyBlock.SetColor),
++			[typeof(int), typeof(Color)]);
++
++		foreach (var insn in insns) {
++			yield return insn;
++
++			// this.mpb.SetColor(this.propertyID, this.setColor);
++			// IL_0022: ldarg.0      // this
++			// IL_0023: ldfld        class UnityEngine.MaterialPropertyBlock MaterialColorUpdater::mpb
++			// IL_0028: ldarg.0      // this
++			// IL_0029: ldfld        int32 MaterialColorUpdater::propertyID
++			// IL_002e: ldarg.0      // this
++			// IL_002f: ldfld        valuetype UnityEngine.Color MaterialColorUpdater::setColor
++			// IL_0034: callvirt     instance void UnityEngine.MaterialPropertyBlock::SetColor(int32, valuetype UnityEngine.Color)
++			if (insn.Calls(MPB_SetColor)) break;
++			// Remaining code applies MPB to renderers.
++		}
++
++		// MaterialColorUpdaterPatch.Update_SetProperty(this);
++		// return;
++		CodeInstruction[] updateProp = [
++			new(OpCodes.Ldarg_0), // this
++			CodeInstruction.Call(() => Update_SetProperty(default)),
++			new(OpCodes.Ret)
++		];
++		foreach (var insn in updateProp) yield return insn;
++	}
++
++	private static void DisposeIfExists(MaterialColorUpdater mcu)
++	{
++		if (mcu == null) return;
++		if (Props.TryGetValue(mcu, out var props)) props.Dispose();
++	}
++
++	[HarmonyPrefix]
++	[HarmonyPatch(typeof(Part), nameof(Part.ResetMPB))]
++	private static void Part_ResetMPB_Prefix(Part __instance)
++	{
++		DisposeIfExists(__instance.temperatureRenderer);
++	}
++
++	[HarmonyPostfix]
++	[HarmonyPatch(typeof(Part), "OnDestroy")]
++	private static void Part_OnDestroy_Postfix(Part __instance)
++	{
++		DisposeIfExists(__instance.temperatureRenderer);
++	}
++
++	[HarmonyTranspiler]
++	[HarmonyPatch(typeof(ModuleJettison), nameof(ModuleJettison.Jettison))]
++	private static IEnumerable<CodeInstruction> ModuleJettison_Jettison_Transpiler(
++		IEnumerable<CodeInstruction> insns)
++	{
++		var ModuleJettison_jettisonTemperatureRenderer = AccessTools.Field(
++			typeof(ModuleJettison), nameof(ModuleJettison.jettisonTemperatureRenderer));
++
++		// this.jettisonTemperatureRenderer = null;
++		// IL_0327: ldarg.0      // this
++		// IL_0328: ldnull
++		// IL_0329: stfld        class MaterialColorUpdater ModuleJettison::jettisonTemperatureRenderer
++		CodeMatch[] matchSetTempRendererNull = [
++			new(OpCodes.Ldarg_0),
++			new(OpCodes.Ldnull),
++			new(OpCodes.Stfld, ModuleJettison_jettisonTemperatureRenderer)
++		];
++
++		var matcher = new CodeMatcher(insns);
++
++		matcher
++			.MatchStartForward(matchSetTempRendererNull)
++			.ThrowIfNotMatch("failed to find set temp renderer null")
++			.Insert(
++				// MaterialColorUpdaterPatch.DisposeIfExists(this.jettisonTemperatureRenderer);
++				new CodeInstruction(OpCodes.Ldarg_0), // this
++				new CodeInstruction(OpCodes.Ldfld, ModuleJettison_jettisonTemperatureRenderer),
++				CodeInstruction.Call(() => DisposeIfExists(default))
++			);
++
++		return matcher.InstructionEnumeration();
++	}
++
++	// FIXME: write a transpiler for ModuleJettison.Jettison.
++
++	[HarmonyPostfix]
++	[HarmonyPatch(typeof(ModuleJettison), "OnDestroy")]
++	private static void ModuleJettison_OnDestroy_Postfix(ModuleJettison __instance)
++	{
++		DisposeIfExists(__instance.jettisonTemperatureRenderer);
++	}
++}
+diff --git a/Source/DynamicProperties/Patches/ModuleColorChangerPatch.cs b/Source/DynamicProperties/Patches/ModuleColorChangerPatch.cs
+new file mode 100644
+index 0000000..9a8ac24
+--- /dev/null
++++ b/Source/DynamicProperties/Patches/ModuleColorChangerPatch.cs
+@@ -0,0 +1,43 @@
++using HarmonyLib;
++
++namespace Shabby.DynamicProperties;
++
++[HarmonyPatch(typeof(ModuleColorChanger))]
++internal class ModuleColorChangerPatch : StockPatchBase<ModuleColorChanger>
++{
++	[HarmonyPostfix]
++	[HarmonyPatch(nameof(ModuleColorChanger.OnStart))]
++	private static void OnStart_Postfix(ModuleColorChanger __instance)
++	{
++		Props[__instance] = new Props(0);
++	}
++
++	[HarmonyPostfix]
++	[HarmonyPatch("EditRenderers")]
++	private static void EditRenderers_Postfix(ModuleColorChanger __instance)
++	{
++		var props = Props[__instance];
++		foreach (var renderer in __instance.renderers) {
++			MaterialPropertyManager.Instance?.Set(renderer, props);
++		}
++	}
++
++	[HarmonyPrefix]
++	[HarmonyPatch("UpdateColor")]
++	public static bool UpdateColor_Prefix(ModuleColorChanger __instance)
++	{
++		Props[__instance].SetColor(__instance.shaderPropertyInt, __instance.color);
++		return false;
++	}
++
++	[HarmonyPostfix]
++	[HarmonyPatch(typeof(Part), "OnDestroy")]
++	private static void Part_OnDestroy_Postfix(Part __instance)
++	{
++		foreach (var mcc in __instance.FindModulesImplementing<ModuleColorChanger>()) {
++			if (Props.Remove(mcc, out var props)) props.Dispose();
++		}
++	}
++
++	// FIXME: are part modules destroyed in other places? Icon renderers? Drag cube renderers?
++}
+diff --git a/Source/DynamicProperties/Patches/NoDuplicateMaterials.cs b/Source/DynamicProperties/Patches/NoDuplicateMaterials.cs
+new file mode 100644
+index 0000000..a86eae9
+--- /dev/null
++++ b/Source/DynamicProperties/Patches/NoDuplicateMaterials.cs
+@@ -0,0 +1,73 @@
++using System.Collections.Generic;
++using System.Reflection;
++using HarmonyLib;
++using Highlighting;
++using KSPBuildTools;
++using UnityEngine;
++
++namespace Shabby;
++
++// [HarmonyPatch(typeof(Renderer))]
++// internal static class MaterialAccessWatchdog
++// {
++// 	[HarmonyPatch(nameof(Renderer.materials), MethodType.Getter)]
++// 	[HarmonyPostfix]
++// 	internal static void Renderer_materials_get_Postfix()
++// 	{
++// 		var trace = new StackTrace();
++// 		foreach (var frame in trace.GetFrames()!) {
++// 			var type = frame.GetMethod()?.DeclaringType;
++// 			if (type == typeof(KSP.UI.Screens.EditorPartIcon) ||
++// 			    type == typeof(PSystemManager) ||
++// 			    type == typeof(PSystemSetup) ||
++// 			    type == typeof(Upgradeables.UpgradeableObject) ||
++// 			    type == typeof(KSP.UI.Screens.Flight.NavBall)) {
++// 				return;
++// 			}
++// 		}
++//
++// 		Log.Debug($"Called `Renderer.materials`\n{trace}");
++// 	}
++// }
++
++[HarmonyPatch]
++internal static class NoDuplicateMaterials
++{
++	private static readonly MethodInfo mInfo_Renderer_material_get =
++		AccessTools.PropertyGetter(typeof(Renderer), nameof(Renderer.material));
++
++	private static readonly MethodInfo mInfo_Renderer_materials_get =
++		AccessTools.PropertyGetter(typeof(Renderer), nameof(Renderer.materials));
++
++	private static readonly MethodInfo mInfo_Renderer_sharedMaterial_get =
++		AccessTools.PropertyGetter(typeof(Renderer), nameof(Renderer.sharedMaterial));
++
++	private static readonly MethodInfo mInfo_Renderer_sharedMaterials_get =
++		AccessTools.PropertyGetter(typeof(Renderer), nameof(Renderer.sharedMaterials));
++
++	private static IEnumerable<MethodBase> TargetMethods() => [
++		AccessTools.Method(typeof(Highlighter), "GrabRenderers"),
++		// AccessTools.Method(typeof(MaterialColorUpdater), "CreateRendererList"),
++		AccessTools.Method(typeof(ModuleColorChanger), "ProcessMaterialsList")
++		// AccessTools.Method(
++		// 	typeof(GameObjectExtension), nameof(GameObjectExtension.SetLayerRecursive),
++		// 	[typeof(GameObject), typeof(int), typeof(bool), typeof(int)])
++	];
++
++	[HarmonyTranspiler]
++	internal static IEnumerable<CodeInstruction> MaterialToSharedMaterialTranspiler(
++		MethodBase targetMethod, IEnumerable<CodeInstruction> instructions)
++	{
++		foreach (var insn in instructions) {
++			if (insn.Calls(mInfo_Renderer_material_get)) {
++				insn.operand = mInfo_Renderer_sharedMaterial_get;
++				Log.Debug("patched `Renderer.material` getter");
++			} else if (insn.Calls(mInfo_Renderer_materials_get)) {
++				insn.operand = mInfo_Renderer_sharedMaterials_get;
++				Log.Debug("patched `Renderer.materials` getter");
++			}
++
++			yield return insn;
++		}
++	}
++}
+diff --git a/Source/DynamicProperties/Patches/PartPatch.cs b/Source/DynamicProperties/Patches/PartPatch.cs
+new file mode 100644
+index 0000000..cb9fbfc
+--- /dev/null
++++ b/Source/DynamicProperties/Patches/PartPatch.cs
+@@ -0,0 +1,127 @@
++using System.Collections.Generic;
++using System.Reflection.Emit;
++using HarmonyLib;
++using UnityEngine;
++
++namespace Shabby.DynamicProperties;
++
++[HarmonyPatch(typeof(Part))]
++internal class PartPatch : StockPatchBase<Part>
++{
++	[HarmonyPostfix]
++	[HarmonyPatch("Awake")]
++	private static void Awake_Postfix(Part __instance)
++	{
++		Props[__instance] = new Props(int.MinValue + 1);
++	}
++
++	[HarmonyPostfix]
++	[HarmonyPatch("CreateRendererLists")]
++	private static void CreateRendererLists_Postfix(Part __instance)
++	{
++		var props = Props[__instance];
++		props.SetFloat(PropertyIDs._RimFalloff, 2f);
++		props.SetColor(PropertyIDs._RimColor, Part.defaultHighlightNone);
++		foreach (var renderer in __instance.HighlightRenderer) {
++			MaterialPropertyManager.Instance?.Set(renderer, props);
++		}
++	}
++
++	[HarmonyPrefix]
++	[HarmonyPatch(nameof(Part.SetOpacity))]
++	private static bool SetOpacity_Prefix(Part __instance, float opacity)
++	{
++		__instance.CreateRendererLists();
++		__instance.mpb.SetFloat(PropertyIDs._Opacity, opacity);
++		Props[__instance].SetFloat(PropertyIDs._Opacity, opacity);
++		return false;
++	}
++
++	private static void Highlight_SetRimColor(Part part, Color color)
++	{
++		Props[part].SetColor(PropertyIDs._RimColor, color);
++	}
++
++	[HarmonyTranspiler]
++	[HarmonyPatch(nameof(Part.Highlight), typeof(Color))]
++	private static IEnumerable<CodeInstruction> Highlight_Transpiler(
++		IEnumerable<CodeInstruction> insns)
++	{
++		var MPB_SetColor = AccessTools.Method(
++			typeof(MaterialPropertyBlock),
++			nameof(MaterialPropertyBlock.SetColor),
++			[typeof(int), typeof(Color)]);
++		var Part_get_mpb = AccessTools.PropertyGetter(typeof(Part), nameof(Part.mpb));
++		var Part_highlightRenderer =
++			AccessTools.Field(typeof(Part), nameof(Part.highlightRenderer));
++		var PropertyIDs__RimColor =
++			AccessTools.Field(typeof(PropertyIDs), nameof(PropertyIDs._RimColor));
++		var Renderer_SetPropertyBlock = AccessTools.Method(
++			typeof(Renderer),
++			nameof(Renderer.SetPropertyBlock),
++			[typeof(MaterialPropertyBlock)]);
++
++		CodeMatch[] matchDupPop = [new(OpCodes.Dup), new(OpCodes.Pop)];
++
++		// mpb.SetColor(PropertyIDs._RimColor, value);
++		// IL_0049: ldarg.0      // this
++		// IL_004a: call         instance class UnityEngine.MaterialPropertyBlock Part::get_mpb()
++		// IL_004f: ldsfld       int32 PropertyIDs::_RimColor
++		// IL_0054: ldloc.0      // color
++		// IL_0055: callvirt     instance void UnityEngine.MaterialPropertyBlock::SetColor(int32, valuetype UnityEngine.Color)
++		CodeMatch[] matchSetRimColor = [
++			new(OpCodes.Ldarg_0),
++			new(OpCodes.Call, Part_get_mpb),
++			new(OpCodes.Ldsfld, PropertyIDs__RimColor),
++			new(OpCodes.Ldloc_0),
++			new(OpCodes.Callvirt, MPB_SetColor)
++		];
++
++		// highlightRenderer[count].SetPropertyBlock(mpb);
++		// IL_008a: ldarg.0      // this; jump target
++		// IL_008b: ldfld        class System.Collections.Generic.List`1<class UnityEngine.Renderer> Part::highlightRenderer
++		// IL_0090: ldloc.1      // count
++		// IL_0091: callvirt     instance !0/*class UnityEngine.Renderer*/ class System.Collections.Generic.List`1<class UnityEngine.Renderer>::get_Item(int32)
++		// IL_0096: ldarg.0      // this
++		// IL_0097: call         instance class UnityEngine.MaterialPropertyBlock Part::get_mpb()
++		// IL_009c: callvirt     instance void UnityEngine.Renderer::SetPropertyBlock(class UnityEngine.MaterialPropertyBlock)
++		CodeMatch[] matchSetMpb = [
++			new(OpCodes.Ldarg_0),
++			new(OpCodes.Ldfld, Part_highlightRenderer),
++			new(OpCodes.Ldloc_1),
++			new(OpCodes.Callvirt), // can't easily specify indexer...
++			new(OpCodes.Ldarg_0),
++			new(OpCodes.Call, Part_get_mpb),
++			new(OpCodes.Callvirt, Renderer_SetPropertyBlock)
++		];
++
++		var matcher = new CodeMatcher(insns);
++		matcher
++			.MatchStartForward(matchDupPop)
++			.Repeat(cm => cm.RemoveInstructions(matchDupPop.Length))
++			.Start()
++			.MatchStartForward(matchSetRimColor)
++			.ThrowIfNotMatch("failed to find MPB set _RimColor call")
++			.Advance(matchSetRimColor.Length)
++			.InsertAndAdvance(
++				// PartPatch.Highlight_SetRimColor(this, value);
++				new CodeInstruction(OpCodes.Ldarg_0), // `this`
++				new CodeInstruction(OpCodes.Ldloc_0), // `value`
++				CodeInstruction.Call(() => Highlight_SetRimColor(default, default)))
++			.MatchStartForward(matchSetMpb)
++			.ThrowIfNotMatch("failed to find Renderer.SetMPB call")
++			// No need to replace application, since that is automatic.
++			.SetAndAdvance(OpCodes.Nop, null) // preserve label
++			.RemoveInstructions(matchSetMpb.Length - 1);
++		return matcher.InstructionEnumeration();
++	}
++
++	[HarmonyPostfix]
++	[HarmonyPatch("OnDestroy")]
++	private static void OnDestroy_Postfix(Part __instance)
++	{
++		if (Props.Remove(__instance, out var props)) {
++			props.Dispose();
++		}
++	}
++}
+diff --git a/Source/DynamicProperties/Patches/StockPatch.cs b/Source/DynamicProperties/Patches/StockPatch.cs
+new file mode 100644
+index 0000000..3cd85d6
+--- /dev/null
++++ b/Source/DynamicProperties/Patches/StockPatch.cs
+@@ -0,0 +1,17 @@
++using System.Collections.Generic;
++using KSPBuildTools;
++
++namespace Shabby.DynamicProperties;
++
++internal abstract class StockPatchBase<T>
++{
++	internal static readonly Dictionary<T, Props> Props = [];
++
++	internal static void CheckCleared()
++	{
++		if (Props.Count == 0) return;
++
++		Log.Message($"cleared {Props.Count} Props instances", $"[{typeof(T).Name} MPM Patch]");
++		Props.Clear();
++	}
++}
+diff --git a/Source/DynamicProperties/Prop.cs b/Source/DynamicProperties/Prop.cs
+new file mode 100644
+index 0000000..becddac
+--- /dev/null
++++ b/Source/DynamicProperties/Prop.cs
+@@ -0,0 +1,110 @@
++using System.Collections.Generic;
++using System.Linq;
++using UnityEngine;
++
++namespace Shabby.DynamicProperties;
++
++internal static class PropIdToName
++{
++	private static readonly string[] StockProperties = [
++		"_BumpMap",
++		"_Color",
++		"_EmissiveColor",
++		"_MainTex",
++		"_MaxX",
++		"_MaxY",
++		"_MinX",
++		"_MinY",
++		"_Multiplier",
++		"_Opacity",
++		"_RimColor",
++		"_RimFalloff",
++		"_TemperatureColor",
++		"_TintColor",
++		"_subdiv",
++		"localMatrix",
++		"upMatrix"
++	];
++
++	private static readonly Dictionary<int, string> IdToName =
++		StockProperties.ToDictionary(Shader.PropertyToID, name => name);
++
++	internal static void Register(string property) =>
++		IdToName[Shader.PropertyToID(property)] = property;
++
++	internal static string Get(int id) =>
++		IdToName.TryGetValue(id, out var name) ? name : $"<{id}>";
++}
++
++internal abstract class Prop
++{
++	internal abstract void Write(int id, MaterialPropertyBlock mpb);
++}
++
++internal abstract class Prop<T>(T value) : Prop
++{
++	internal T Value = value;
++
++	internal abstract bool UpdateIfChanged(T value);
++	public override string ToString() => Value.ToString();
++}
++
++internal class PropColor(Color value) : Prop<Color>(value)
++{
++	internal override bool UpdateIfChanged(Color value)
++	{
++		if (Utils.ApproxEquals(value, Value)) return false;
++		Value = value;
++		return true;
++	}
++
++	internal override void Write(int id, MaterialPropertyBlock mpb) => mpb.SetColor(id, Value);
++}
++
++internal class PropFloat(float value) : Prop<float>(value)
++{
++	internal override bool UpdateIfChanged(float value)
++	{
++		if (Utils.ApproxEqualsRel(value, Value)) return false;
++		Value = value;
++		return true;
++	}
++
++	internal override void Write(int id, MaterialPropertyBlock mpb) => mpb.SetFloat(id, Value);
++}
++
++internal class PropInt(int value) : Prop<int>(value)
++{
++	internal override bool UpdateIfChanged(int value)
++	{
++		if (value == Value) return false;
++		Value = value;
++		return true;
++	}
++
++	internal override void Write(int id, MaterialPropertyBlock mpb) => mpb.SetInt(id, Value);
++}
++
++internal class PropTexture(Texture value) : Prop<Texture>(value)
++{
++	internal override bool UpdateIfChanged(Texture value)
++	{
++		if (ReferenceEquals(value, Value)) return false;
++		Value = value;
++		return true;
++	}
++
++	internal override void Write(int id, MaterialPropertyBlock mpb) => mpb.SetTexture(id, Value);
++}
++
++internal class PropVector(Vector4 value) : Prop<Vector4>(value)
++{
++	internal override bool UpdateIfChanged(Vector4 value)
++	{
++		if (Utils.ApproxEqualsRel(value, Value)) return false;
++		Value = value;
++		return true;
++	}
++
++	internal override void Write(int id, MaterialPropertyBlock mpb) => mpb.SetVector(id, Value);
++}
+diff --git a/Source/DynamicProperties/Props.cs b/Source/DynamicProperties/Props.cs
+new file mode 100644
+index 0000000..6b4c3b8
+--- /dev/null
++++ b/Source/DynamicProperties/Props.cs
+@@ -0,0 +1,182 @@
++#nullable enable
++
++using System;
++using System.Collections.Generic;
++using System.Runtime.CompilerServices;
++using KSPBuildTools;
++using UnityEngine;
++
++namespace Shabby.DynamicProperties;
++
++public sealed class Props : Disposable, IComparable<Props>
++{
++	#region Fields
++
++	private static uint _idCounter = 0;
++	private static uint _nextId() => _idCounter++;
++
++	public uint UniqueId { get; } = _nextId();
++
++	public int Priority { get; }
++
++	private readonly Dictionary<int, Prop> props = [];
++
++	internal IEnumerable<int> ManagedIds => props.Keys;
++
++	internal delegate void EntriesChangedHandler(Props props);
++
++	internal EntriesChangedHandler? OnEntriesChanged = null;
++
++	internal delegate void ValueChangedHandler(Props props, int? id);
++
++	internal ValueChangedHandler? OnValueChanged = null;
++
++	internal bool SuppressEagerUpdate = false;
++	internal bool NeedsEntriesUpdate = false;
++	internal bool NeedsValueUpdate = false;
++
++	#endregion
++
++	public Props(int priority)
++	{
++		Priority = priority;
++		SuppressEagerUpdatesThisFrame();
++		Log.Debug($"new Props instance {UniqueId}");
++	}
++
++	/// Ordered by lowest to highest priority. Equal priority is disambiguated by unique IDs.
++	public int CompareTo(Props? other)
++	{
++		if (ReferenceEquals(this, other)) return 0;
++		if (other == null) return 1;
++		var priorityCmp = Priority.CompareTo(other.Priority);
++		return priorityCmp != 0 ? priorityCmp : UniqueId.CompareTo(other.UniqueId);
++	}
++
++	/// This is equivalent to reference equality.
++	public override int GetHashCode() => unchecked((int)UniqueId);
++
++	public override string ToString()
++	{
++		var sb = StringBuilderCache.Acquire();
++		sb.AppendFormat("(Priority {0}) {{\n", Priority);
++		foreach (var (id, prop) in props) {
++			sb.AppendFormat("{0} = {1}\n", PropIdToName.Get(id), prop);
++		}
++
++		sb.AppendLine("}");
++		return sb.ToStringAndRelease();
++	}
++
++	#region Set/Remove
++
++	public void SuppressEagerUpdatesThisFrame()
++	{
++		SuppressEagerUpdate = true;
++		MaterialPropertyManager.Instance?.ScheduleLateUpdate(this);
++	}
++
++	[MethodImpl(MethodImplOptions.AggressiveInlining)]
++	private void FireOnEntriesChanged()
++	{
++		if (!SuppressEagerUpdate) {
++			OnEntriesChanged?.Invoke(this);
++		} else {
++			NeedsEntriesUpdate = true;
++		}
++	}
++
++	[MethodImpl(MethodImplOptions.AggressiveInlining)]
++	private void FireOnValueChanged(int? id)
++	{
++		if (!SuppressEagerUpdate) {
++			OnValueChanged?.Invoke(this, id);
++		} else {
++			NeedsValueUpdate = true;
++		}
++	}
++
++	[MethodImpl(MethodImplOptions.AggressiveInlining)]
++	private void _internalSet<T, TProp>(int id, T value) where TProp : Prop<T>
++	{
++		if (props.TryGetValue(id, out var prop)) {
++			if (prop is TProp typedProp) {
++				if (!typedProp.UpdateIfChanged(value)) return;
++				FireOnValueChanged(id);
++				return;
++			}
++
++			MaterialPropertyManager.Instance?.LogWarning(
++				$"property {PropIdToName.Get(id)} has mismatched type; overwriting with {typeof(T).Name}!");
++		}
++
++		props[id] = (TProp)Activator.CreateInstance(typeof(TProp), value);
++		FireOnEntriesChanged();
++	}
++
++	[MethodImpl(MethodImplOptions.AggressiveInlining)]
++	public void SetColor(int id, Color value) => _internalSet<Color, PropColor>(id, value);
++
++	[MethodImpl(MethodImplOptions.AggressiveInlining)]
++	public void SetFloat(int id, float value) => _internalSet<float, PropFloat>(id, value);
++
++	[MethodImpl(MethodImplOptions.AggressiveInlining)]
++	public void SetInt(int id, int value) => _internalSet<int, PropInt>(id, value);
++
++	[MethodImpl(MethodImplOptions.AggressiveInlining)]
++	public void SetTexture(int id, Texture value) => _internalSet<Texture, PropTexture>(id, value);
++
++	[MethodImpl(MethodImplOptions.AggressiveInlining)]
++	public void SetVector(int id, Vector4 value) => _internalSet<Vector4, PropVector>(id, value);
++
++	public bool Remove(int id)
++	{
++		var removed = props.Remove(id);
++		if (!removed) return false;
++		FireOnEntriesChanged();
++		return true;
++	}
++
++	#endregion
++
++	#region Has/Get
++
++	[MethodImpl(MethodImplOptions.AggressiveInlining)]
++	private bool _internalHas<T>(int id) => props.TryGetValue(id, out var prop) && prop is Prop<T>;
++
++	public bool HasColor(int id) => _internalHas<Color>(id);
++	public bool HasFloat(int id) => _internalHas<float>(id);
++	public bool HasInt(int id) => _internalHas<int>(id);
++	public bool HasTexture(int id) => _internalHas<Texture>(id);
++	public bool HasVector(int id) => _internalHas<Vector4>(id);
++
++	[MethodImpl(MethodImplOptions.AggressiveInlining)]
++	private T? _internalGet<T, TProp>(int id) where TProp : Prop<T> =>
++		props.TryGetValue(id, out var prop) && prop is TProp typedProp
++			? typedProp.Value
++			: default;
++
++	public Color GetColorOrDefault(int id) => _internalGet<Color, PropColor>(id);
++	public float GetFloatOrDefault(int id) => _internalGet<float, PropFloat>(id);
++	public int GetIntOrDefault(int id) => _internalGet<int, PropInt>(id);
++	public Texture? GetTextureOrDefault(int id) => _internalGet<Texture, PropTexture>(id);
++	public Vector4 GetVectorOrDefault(int id) => _internalGet<Vector4, PropVector>(id);
++
++	#endregion
++
++	[MethodImpl(MethodImplOptions.AggressiveInlining)]
++	internal void Write(int id, MaterialPropertyBlock mpb)
++	{
++		if (!props.TryGetValue(id, out var prop)) {
++			throw new KeyNotFoundException($"property {PropIdToName.Get(id)} not found");
++		}
++
++		MaterialPropertyManager.Instance?.LogDebug(
++			$"writing property {PropIdToName.Get(id)} = {prop}");
++
++		prop.Write(id, mpb);
++	}
++
++	protected override bool IsUnused() => OnEntriesChanged == null && OnValueChanged == null;
++	protected override void OnDispose() => MaterialPropertyManager.Instance?.Unregister(this);
++}
+diff --git a/Source/DynamicProperties/PropsCascade.cs b/Source/DynamicProperties/PropsCascade.cs
+new file mode 100644
+index 0000000..f058406
+--- /dev/null
++++ b/Source/DynamicProperties/PropsCascade.cs
+@@ -0,0 +1,44 @@
++#nullable enable
++
++using System.Collections.Generic;
++using UnityEngine;
++
++namespace Shabby.DynamicProperties;
++
++internal class PropsCascade(Renderer renderer) : Disposable
++{
++	private readonly Renderer renderer = renderer;
++	private readonly SortedSet<Props> cascade = new();
++	private MpbCompiler? compiler = null;
++
++	internal bool Add(Props props)
++	{
++		if (!cascade.Add(props)) return false;
++
++		ReacquireCompiler();
++		return true;
++	}
++
++	internal bool Remove(Props props)
++	{
++		if (!cascade.Remove(props)) return false;
++
++		ReacquireCompiler();
++		return true;
++	}
++
++	private void ReacquireCompiler()
++	{
++		UnregisterFromCompiler();
++		compiler = MpbCompilerCache.Get(cascade);
++		compiler.Register(renderer);
++	}
++
++	private void UnregisterFromCompiler()
++	{
++		compiler?.Unregister(renderer);
++		compiler = null;
++	}
++
++	protected override void OnDispose() => UnregisterFromCompiler();
++}
+diff --git a/Source/DynamicProperties/README.md b/Source/DynamicProperties/README.md
+new file mode 100644
+index 0000000..ae6808e
+--- /dev/null
++++ b/Source/DynamicProperties/README.md
+@@ -0,0 +1,44 @@
++# Dynamic Property Management
++
++This is a developer-facing API that fully reimplements how the stock code handles
++`MaterialPropertyBlock`s (MPBs).
++
++## Public API
++
++TODO.
++
++## Implementation Notes
++
++The `MaterialPropertyManager` class implements very little behavior. It maintains an association of
++registered `Renderer`s to their `Props` instances, stored in `PropsCascade` instances that
++facilitate the sorting of the `Props` by priority.
++
++Upon the addition or removal of a `Props` instance from a `Cascade`, it queries the
++`MpbCompilerCache` singleton for a `MpbCompiler` instance linked to the same cascade (lowercase,
++_i.e._ a sorted set of `Props`). The renderer managed by the `Cascade` is unregistered from the
++previous `Compiler` instance, and registered to the new instance. The previous `Compiler` instance
++then checks if it has any remaining linked renderers, and evicts itself from the cache if it has
++become unused.
++
++The `MpbCompiler` maintains a "manager map" of all the property IDs to their managing `Props`
++instances, resolved by priority in case of conflict, as well as a single Unity MPB applied to all of
++its linked renderers. Upon creation, the `Compiler` registers change handlers to each of its `Props`
++instances. There are two types of handlers. When an existing property is changed, the value-changed
++handler is fired. This is a fast path, as the managing `Props` of a given ID cannot change. Only
++that particular entry of the MPB is updated, and is applied immediately to all linked renderers.
++Upon the addition or removal of a property from a `Props`, the entry-changed handler is fired, to
++recompute the manager map. The MPB is cleared, repopulated, and reapplied.
++
++The mod-facing `Props` handles are stored throughout the stack and must be explicitly `Dispose`d.
++Upon disposal, `MaterialPropertyManager` removes it from all registered `Cascade`s. This unlinks
++each `Cascade` from their `MpbCompiler`s. As all such compilers will reference the disposed `Props`,
++they will become dead themselves and be disposed upon unregistration of the last `Cascade`.
++
++If a renderer is detected to be Unity GCed during MPB application by a `Compiler`, it is removed
++from the `MaterialPropertyManager` using the public API. This disposes the associated `Cascade`, and
++would dispose the originating `Compiler` instance if its last renderer was unregistered.
++
++Upon destruction at scene change, `MaterialPropertyManager` disposes all `Cascade`s. This should
++clear all `Compiler` cache instances, and is checked to have done so. Any remaining `Props`
++instances would be kept alive by external references, and would have been unlinked from their update
++handlers.
+diff --git a/Source/DynamicProperties/Utils.cs b/Source/DynamicProperties/Utils.cs
+new file mode 100644
+index 0000000..e8ddf01
+--- /dev/null
++++ b/Source/DynamicProperties/Utils.cs
+@@ -0,0 +1,47 @@
++using System;
++using System.Runtime.CompilerServices;
++using UnityEngine;
++
++namespace Shabby.DynamicProperties;
++
++public static class Utils
++{
++	[MethodImpl(MethodImplOptions.AggressiveInlining)]
++	public static bool IsDestroyed(this UnityEngine.Object obj) => obj.m_CachedPtr == IntPtr.Zero;
++
++	[MethodImpl(MethodImplOptions.AggressiveInlining)]
++	public static bool IsNullref(this UnityEngine.Object obj) => ReferenceEquals(obj, null);
++
++	[MethodImpl(MethodImplOptions.AggressiveInlining)]
++	public static bool ApproxEqualsAbs(float a, float b, float eps) =>
++		Math.Abs(b - a) <= eps;
++
++	/// https://randomascii.wordpress.com/2012/02/25/comparing-floating-point-numbers-2012-edition/
++	[MethodImpl(MethodImplOptions.AggressiveInlining)]
++	public static bool ApproxEqualsRel(float a, float b,
++		float absDiff = 1e-4f, float relDiff = float.Epsilon)
++	{
++		if (a == b) return true;
++
++		var diff = Math.Abs(a - b);
++		if (diff < absDiff) return true;
++
++		a = Math.Abs(a);
++		b = Math.Abs(b);
++		var largest = b > a ? b : a;
++		return diff <= largest * relDiff;
++	}
++
++	[MethodImpl(MethodImplOptions.AggressiveInlining)]
++	public static bool ApproxEqualsRel(Vector4 a, Vector4 b,
++		float absDiff = 1e-4f, float relDiff = float.Epsilon) =>
++		ApproxEqualsRel(a.x, b.x, absDiff, relDiff) &&
++		ApproxEqualsRel(a.y, b.y, absDiff, relDiff) &&
++		ApproxEqualsRel(a.z, b.z, absDiff, relDiff) &&
++		ApproxEqualsRel(a.w, b.w, absDiff, relDiff);
++
++	[MethodImpl(MethodImplOptions.AggressiveInlining)]
++	public static bool ApproxEquals(Color a, Color b, float eps = 1e-2f) =>
++		ApproxEqualsAbs(a.r, b.r, eps) && ApproxEqualsAbs(a.g, b.g, eps) &&
++		ApproxEqualsAbs(a.b, b.b, eps) && ApproxEqualsAbs(a.a, b.a, eps);
++}
+diff --git a/Source/IconMaterialPatch.cs b/Source/IconMaterialPatch.cs
+deleted file mode 100644
+index 8748f14..0000000
+--- a/Source/IconMaterialPatch.cs
++++ /dev/null
+@@ -1,100 +0,0 @@
+-﻿/*
+-This file is part of Shabby.
+-
+-Shabby is free software: you can redistribute it and/or
+-modify it under the terms of the GNU General Public License as published by
+-the Free Software Foundation, either version 3 of the License, or
+-(at your option) any later version.
+-
+-Shabby is distributed in the hope that it will be useful,
+-but WITHOUT ANY WARRANTY; without even the implied warranty of
+-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+-GNU General Public License for more details.
+-
+-You should have received a copy of the GNU General Public License
+-along with Shabby.  If not, see
+-<http://www.gnu.org/licenses/>.
+-*/
+-
+-using System.Collections.Generic;
+-using System.Linq;
+-using System.Reflection;
+-using System.Reflection.Emit;
+-using HarmonyLib;
+-using KSPBuildTools;
+-using UnityEngine;
+-
+-namespace Shabby
+-{
+-	[HarmonyPatch(typeof(PartLoader), "SetPartIconMaterials")]
+-	class SetPartIconMaterialsPatch
+-	{
+-		static MethodInfo mInfo_ShaderFind = AccessTools.Method(typeof(Shader), nameof(Shader.Find));
+-
+-		static MethodInfo mInfo_FindOverrideIconShader =
+-			AccessTools.Method(typeof(SetPartIconMaterialsPatch), nameof(FindOverrideIconShader));
+-
+-		static Shader FindOverrideIconShader(Material material) =>
+-			Shabby.TryFindIconShader(material.shader.name) ?? Shabby.FindShader("KSP/ScreenSpaceMask");
+-
+-		/// <summary>
+-		/// The stock method iterates through every material in the icon prefab and replaces some
+-		/// stock shaders with 'ScreenSpaceMask'-prefixed ones. All shaders not explicitly checked,
+-		/// including custom shaders, are replaced with 'KSP/ScreenSpaceMask'.
+-		/// This transpiler inserts logic to check for additional replacements.
+-		/// </summary>
+-		static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+-		{
+-			var code = instructions.ToList();
+-			object locMaterial = null;
+-
+-			for (var i = 0; i < code.Count; ++i) {
+-				// Material material = sharedMaterials[j];
+-				// IL_002C ldloc.3
+-				// IL_002D ldloc.s 4
+-				// IL_002F ldelem.ref
+-				// IL_0030 stloc.s 6
+-				if (locMaterial == null
+-				    && code[i].opcode == OpCodes.Ldloc_3
+-				    && code[i + 1].opcode == OpCodes.Ldloc_S
+-				    && code[i + 2].opcode == OpCodes.Ldelem_Ref
+-				    && code[i + 3].opcode == OpCodes.Stloc_S) {
+-					// Extract the stack index of the material local.
+-					locMaterial = code[i + 3].operand;
+-				}
+-
+-				// material2 = new Material(Shader.Find("KSP/ScreenSpaceMask"));
+-				// IL_0191 ldstr "KSP/ScreenSpaceMask"
+-				// IL_0196 call class UnityEngine.Shader UnityEngine.Shader::Find(string)
+-				// IL_019D newobj instance void UnityEngine.Material::.ctor(class UnityEngine.Shader)
+-				// IL_01A2 stloc.s 7
+-				if (code[i].Is(OpCodes.Ldstr, "KSP/ScreenSpaceMask") && code[i + 1].Calls(mInfo_ShaderFind)) {
+-					// Replace the call to Shader.Find with FindOverrideIconShader(material).
+-					if (locMaterial == null) break;
+-					code[i].opcode = OpCodes.Ldloc_S;
+-					code[i].operand = locMaterial;
+-					code[i + 1].operand = mInfo_FindOverrideIconShader;
+-					return code;
+-				}
+-			}
+-
+-			Log.Error("failed to patch part icon shader replacement");
+-			return code;
+-		}
+-	}
+-
+-	[HarmonyPatch(TargetType, "GetIconShader")]
+-	class KSPCFGetIconShaderPatch
+-	{
+-		const string TargetType = "KSPCommunityFixes.Performance.PartParsingPerf";
+-
+-		static bool Prepare() => AccessTools.TypeByName(TargetType) != null;
+-
+-		static void Postfix(string materialShaderName, ref Shader __result)
+-		{
+-			if (__result.name != "KSP/ScreenSpaceMask") return;
+-			if (Shabby.TryFindIconShader(materialShaderName) is not Shader iconShader) return;
+-			__result = iconShader;
+-		}
+-	}
+-}
+diff --git a/Source/MaterialDef.cs b/Source/MaterialDef.cs
+deleted file mode 100644
+index a383052..0000000
+--- a/Source/MaterialDef.cs
++++ /dev/null
+@@ -1,190 +0,0 @@
+-﻿/*
+-This file is part of Shabby.
+-
+-Shabby is free software: you can redistribute it and/or
+-modify it under the terms of the GNU General Public License as published by
+-the Free Software Foundation, either version 3 of the License, or
+-(at your option) any later version.
+-
+-Shabby is distributed in the hope that it will be useful,
+-but WITHOUT ANY WARRANTY; without even the implied warranty of
+-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+-GNU General Public License for more details.
+-
+-You should have received a copy of the GNU General Public License
+-along with Shabby.  If not, see
+-<http://www.gnu.org/licenses/>.
+-*/
+-
+-using System;
+-using System.Collections.Generic;
+-using System.Runtime.CompilerServices;
+-using HarmonyLib;
+-using UnityEngine;
+-using KSPBuildTools;
+-
+-namespace Shabby
+-{
+-	public static class MaterialDefLibrary
+-	{
+-		public static readonly Dictionary<string, MaterialDef> items = new Dictionary<string, MaterialDef>();
+-
+-		public static void Load()
+-		{
+-			foreach (var node in GameDatabase.Instance.GetConfigNodes("SHABBY_MATERIAL_DEF")) {
+-				var def = new MaterialDef(node);
+-				if (string.IsNullOrEmpty(def.name) || !def.isValid) {
+-					Log.Error($"[MaterialDef {def.name}] removing invalid definition");
+-				} else {
+-					items[def.name] = def;
+-				}
+-			}
+-		}
+-	}
+-
+-	public class MaterialDef : ILogContextProvider
+-	{
+-		[Persistent] public string name;
+-
+-		[Persistent(name = nameof(displayName))]
+-		private string _displayName = null;
+-
+-		public string displayName => _displayName ?? name;
+-
+-		[Persistent] public bool updateExisting = true;
+-
+-		[Persistent(name = "shader")] public string shaderName = null;
+-		public readonly Shader shader = null;
+-
+-		[Persistent] public bool preserveRenderQueue = false;
+-
+-		public readonly Dictionary<string, bool> keywords;
+-		public readonly Dictionary<string, float> floats;
+-		public readonly Dictionary<string, Color> colors;
+-		public readonly Dictionary<string, Vector4> vectors;
+-		public readonly Dictionary<string, Texture> textures;
+-
+-		public readonly bool isValid = true;
+-
+-		internal readonly string logPrefix;
+-
+-		public MaterialDef(ConfigNode node)
+-		{
+-			ConfigNode.LoadObjectFromConfig(this, node);
+-
+-			logPrefix = $"[Shabby][MaterialDef {name}] ";
+-
+-			if (shaderName != null) {
+-				shader = Shabby.FindShader(shaderName);
+-				if (shader == null) {
+-					this.LogError($"failed to find shader {shaderName}");
+-					isValid = false;
+-				}
+-			}
+-
+-			if (!updateExisting && shader == null) {
+-				this.LogError($"from-scratch material must define a valid shader");
+-				isValid = false;
+-			}
+-
+-			keywords = LoadDictionary<bool>(node, "KEYWORD");
+-			floats = LoadDictionary<float>(node, "FLOAT");
+-			colors = LoadDictionary<Color>(
+-				node, "COLOR",
+-				value => ParseColor(value, out var color) ? (object)color : null);
+-			vectors = LoadDictionary<Vector4>(node, "VECTOR");
+-			textures = LoadDictionary<Texture>(
+-				node, "TEXTURE",
+-				value => GameDatabase.Instance.GetTexture(value, asNormalMap: false));
+-		}
+-
+-		static readonly Func<Type, string, object> ReadValue =
+-			AccessTools.MethodDelegate<Func<Type, string, object>>(
+-				AccessTools.DeclaredMethod(typeof(ConfigNode), "ReadValue"));
+-
+-		Dictionary<string, T> LoadDictionary<T>(ConfigNode defNode, string propKind, Func<string, object> parser = null)
+-		{
+-			var items = new Dictionary<string, T>();
+-
+-			var propNode = defNode.GetNode(propKind);
+-			if (propNode == null) return items;
+-
+-			foreach (ConfigNode.Value item in propNode.values) {
+-				object value = parser != null ? parser(item.value) : ReadValue(typeof(T), item.value);
+-				if (value is T parsed) {
+-					items[item.name] = parsed;
+-				} else {
+-					this.LogError(
+-						$"failed to load {propKind} property {item.name} = {item.value}");
+-				}
+-			}
+-
+-			this.LogMessage($"loaded {items.Count} {propKind} properties");
+-			return items;
+-		}
+-
+-		public static bool ParseColor(string value, out Color color)
+-		{
+-			if (ColorUtility.TryParseHtmlString(value, out color)) return true;
+-			if (ParseExtensions.TryParseColor(value, out color)) return true;
+-			return false;
+-		}
+-
+-		static bool CheckProperty(Material mat, string propName)
+-		{
+-			var exists = mat.HasProperty(propName);
+-			if (!exists) Log.Warning($"shader {mat.shader.name} does not have property {propName}");
+-			return exists;
+-		}
+-
+-		/// <summary>
+-		/// Create a new material based on this definition. The material name is copied from the
+-		/// passed reference material. In update-existing mode, all properties are also copied from
+-		/// the reference material.
+-		/// </summary>
+-		public Material Instantiate(Material referenceMaterial)
+-		{
+-			if (!isValid) return new Material(referenceMaterial);
+-
+-			Material material;
+-			if (updateExisting) {
+-				material = new Material(referenceMaterial);
+-				if (shader != null) material.shader = shader;
+-			} else {
+-				material = new Material(shader) { name = referenceMaterial.name };
+-			}
+-
+-			// Replacing the shader resets the render queue to the shader's default.
+-			if (preserveRenderQueue) material.renderQueue = referenceMaterial.renderQueue;
+-
+-			foreach (var kvp in keywords) {
+-				if (!CheckProperty(material, kvp.Key)) continue;
+-				if (kvp.Value) material.EnableKeyword(kvp.Key);
+-				else material.DisableKeyword(kvp.Key);
+-			}
+-
+-			foreach (var kvp in floats) {
+-				if (CheckProperty(material, kvp.Key)) material.SetFloat(kvp.Key, kvp.Value);
+-			}
+-
+-			foreach (var kvp in colors) {
+-				if (CheckProperty(material, kvp.Key)) material.SetColor(kvp.Key, kvp.Value);
+-			}
+-
+-			foreach (var kvp in vectors) {
+-				if (CheckProperty(material, kvp.Key)) material.SetVector(kvp.Key, kvp.Value);
+-			}
+-
+-			foreach (var kvp in textures) {
+-				if (CheckProperty(material, kvp.Key)) material.SetTexture(kvp.Key, kvp.Value);
+-			}
+-
+-			return material;
+-		}
+-
+-		public string context()
+-		{
+-			return name;
+-		}
+-	}
+-}
+\ No newline at end of file
+diff --git a/Source/MaterialReplacement.cs b/Source/MaterialReplacement.cs
+deleted file mode 100644
+index 841aecf..0000000
+--- a/Source/MaterialReplacement.cs
++++ /dev/null
+@@ -1,101 +0,0 @@
+-﻿/*
+-This file is part of Shabby.
+-
+-Shabby is free software: you can redistribute it and/or
+-modify it under the terms of the GNU General Public License as published by
+-the Free Software Foundation, either version 3 of the License, or
+-(at your option) any later version.
+-
+-Shabby is distributed in the hope that it will be useful,
+-but WITHOUT ANY WARRANTY; without even the implied warranty of
+-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+-GNU General Public License for more details.
+-
+-You should have received a copy of the GNU General Public License
+-along with Shabby.  If not, see
+-<http://www.gnu.org/licenses/>.
+-*/
+-
+-using System.Collections.Generic;
+-using System.Linq;
+-using HarmonyLib;
+-using KSPBuildTools;
+-using UnityEngine;
+-
+-namespace Shabby
+-{
+-	public class MaterialReplacement : ModelFilter
+-	{
+-		public readonly MaterialDef materialDef = null;
+-		readonly Dictionary<Material, Material> replacedMaterials = new Dictionary<Material, Material>();
+-
+-		public MaterialReplacement(ConfigNode node) : base(node)
+-		{
+-			var defName = node.GetValue("materialDef");
+-			if (string.IsNullOrEmpty(defName)) {
+-				Log.Error("material replacement must reference a material definition");
+-				return;
+-			}
+-
+-			if (!MaterialDefLibrary.items.TryGetValue(defName, out materialDef)) {
+-				Log.Error($"failed to find valid material definition {defName}");
+-			}
+-		}
+-
+-		public void ApplyToSharedMaterialIfNotIgnored(Renderer renderer)
+-		{
+-			if (MatchIgnored(renderer)) return;
+-			var sharedMat = renderer.sharedMaterial;
+-			if (sharedMat == null) return;
+-			if (!replacedMaterials.TryGetValue(sharedMat, out var replacementMat)) {
+-				replacementMat = materialDef.Instantiate(sharedMat);
+-				replacedMaterials[sharedMat] = replacementMat;
+-			}
+-
+-			renderer.sharedMaterial = replacementMat;
+-		}
+-	}
+-
+-	[HarmonyPatch(typeof(PartLoader), "CompileModel")]
+-	class MaterialReplacementPatch
+-	{
+-		static void Postfix(ref GameObject __result, ConfigNode partCfg)
+-		{
+-			const string replacementNodeName = "SHABBY_MATERIAL_REPLACE";
+-			if (!partCfg.HasNode(replacementNodeName)) return;
+-
+-			var replacements = new List<MaterialReplacement>();
+-			foreach (ConfigNode node in partCfg.nodes) {
+-				if (node.name != replacementNodeName) continue;
+-				var replacement = new MaterialReplacement(node);
+-				if (replacement.materialDef != null) replacements.Add(replacement);
+-			}
+-
+-			// Apply blanket replacements or material name replacements.
+-			foreach (var renderer in __result.GetComponentsInChildren<Renderer>()) {
+-				foreach (var replacement in replacements) {
+-					if (!replacement.blanketApply && !replacement.MatchMaterial(renderer)) continue;
+-					replacement.ApplyToSharedMaterialIfNotIgnored(renderer);
+-					break;
+-				}
+-			}
+-
+-			// Apply transform replacements.
+-			if (replacements.Any(rep => rep.targetTransforms.Count > 0)) {
+-				foreach (var transform in __result.GetComponentsInChildren<Transform>()) {
+-					foreach (var replacement in replacements) {
+-						if (!replacement.MatchTransform(transform)) continue;
+-						foreach (var renderer in transform.GetComponentsInChildren<Renderer>()) {
+-							replacement.ApplyToSharedMaterialIfNotIgnored(renderer);
+-						}
+-
+-						break;
+-					}
+-				}
+-			}
+-
+-			var replacementNames = string.Join(", ", replacements.Select(rep => rep.materialDef.name));
+-			Log.Debug($"applied material replacements {replacementNames}");
+-		}
+-	}
+-}
+\ No newline at end of file
+diff --git a/Source/MaterialReplacement/IconMaterialReplacement.cs b/Source/MaterialReplacement/IconMaterialReplacement.cs
+new file mode 100644
+index 0000000..0c2aa8d
+--- /dev/null
++++ b/Source/MaterialReplacement/IconMaterialReplacement.cs
+@@ -0,0 +1,107 @@
++﻿/*
++This file is part of Shabby.
++
++Shabby is free software: you can redistribute it and/or
++modify it under the terms of the GNU General Public License as published by
++the Free Software Foundation, either version 3 of the License, or
++(at your option) any later version.
++
++Shabby is distributed in the hope that it will be useful,
++but WITHOUT ANY WARRANTY; without even the implied warranty of
++MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++GNU General Public License for more details.
++
++You should have received a copy of the GNU General Public License
++along with Shabby.  If not, see
++<http://www.gnu.org/licenses/>.
++*/
++
++using System.Collections.Generic;
++using System.Linq;
++using System.Reflection;
++using System.Reflection.Emit;
++using HarmonyLib;
++using KSPBuildTools;
++using UnityEngine;
++
++namespace Shabby.MaterialReplacement;
++
++[HarmonyPatch(typeof(PartLoader), "SetPartIconMaterials")]
++internal class PartLoader_SetPartIconMaterials_Patch
++{
++	private static readonly MethodInfo mInfo_ShaderFind =
++		AccessTools.Method(typeof(Shader), nameof(Shader.Find));
++
++	private static readonly MethodInfo mInfo_FindOverrideIconShader = AccessTools.Method(
++		typeof(PartLoader_SetPartIconMaterials_Patch), nameof(FindOverrideIconShader));
++
++	private static Shader FindOverrideIconShader(Material material)
++	{
++		var iconShader = Shabby.TryFindIconShader(material.shader.name);
++		if (iconShader != null)
++			return iconShader;
++		return Shabby.FindShader("KSP/ScreenSpaceMask");
++	}
++
++	/// <summary>
++	/// The stock method iterates through every material in the icon prefab and replaces some
++	/// stock shaders with 'ScreenSpaceMask'-prefixed ones. All shaders not explicitly checked,
++	/// including custom shaders, are replaced with 'KSP/ScreenSpaceMask'.
++	/// This transpiler inserts logic to check for additional replacements.
++	/// </summary>
++	private static IEnumerable<CodeInstruction> Transpiler(
++		IEnumerable<CodeInstruction> instructions)
++	{
++		var code = instructions.ToList();
++		object locMaterial = null;
++
++		for (var i = 0; i < code.Count; ++i) {
++			// Material material = sharedMaterials[j];
++			// IL_002C ldloc.3
++			// IL_002D ldloc.s 4
++			// IL_002F ldelem.ref
++			// IL_0030 stloc.s 6
++			if (locMaterial == null
++			    && code[i].opcode == OpCodes.Ldloc_3
++			    && code[i + 1].opcode == OpCodes.Ldloc_S
++			    && code[i + 2].opcode == OpCodes.Ldelem_Ref
++			    && code[i + 3].opcode == OpCodes.Stloc_S) {
++				// Extract the stack index of the material local.
++				locMaterial = code[i + 3].operand;
++			}
++
++			// material2 = new Material(Shader.Find("KSP/ScreenSpaceMask"));
++			// IL_0191 ldstr "KSP/ScreenSpaceMask"
++			// IL_0196 call class UnityEngine.Shader UnityEngine.Shader::Find(string)
++			// IL_019D newobj instance void UnityEngine.Material::.ctor(class UnityEngine.Shader)
++			// IL_01A2 stloc.s 7
++			if (code[i].Is(OpCodes.Ldstr, "KSP/ScreenSpaceMask") &&
++			    code[i + 1].Calls(mInfo_ShaderFind)) {
++				// Replace the call to Shader.Find with FindOverrideIconShader(material).
++				if (locMaterial == null) break;
++				code[i].opcode = OpCodes.Ldloc_S;
++				code[i].operand = locMaterial;
++				code[i + 1].operand = mInfo_FindOverrideIconShader;
++				return code;
++			}
++		}
++
++		Log.Error("failed to patch part icon shader replacement");
++		return code;
++	}
++}
++
++[HarmonyPatch(TargetType, "GetIconShader")]
++internal class KSPCF_PartParsingPerf_GetIconShader_Patch
++{
++	private const string TargetType = "KSPCommunityFixes.Performance.PartParsingPerf";
++
++	private static bool Prepare() => AccessTools.TypeByName(TargetType) != null;
++
++	private static void Postfix(string materialShaderName, ref Shader __result)
++	{
++		if (__result.name != "KSP/ScreenSpaceMask") return;
++		if (Shabby.TryFindIconShader(materialShaderName) is not Shader iconShader) return;
++		__result = iconShader;
++	}
++}
+diff --git a/Source/MaterialReplacement/MaterialDef.cs b/Source/MaterialReplacement/MaterialDef.cs
+new file mode 100644
+index 0000000..691629d
+--- /dev/null
++++ b/Source/MaterialReplacement/MaterialDef.cs
+@@ -0,0 +1,181 @@
++﻿/*
++This file is part of Shabby.
++
++Shabby is free software: you can redistribute it and/or
++modify it under the terms of the GNU General Public License as published by
++the Free Software Foundation, either version 3 of the License, or
++(at your option) any later version.
++
++Shabby is distributed in the hope that it will be useful,
++but WITHOUT ANY WARRANTY; without even the implied warranty of
++MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++GNU General Public License for more details.
++
++You should have received a copy of the GNU General Public License
++along with Shabby.  If not, see
++<http://www.gnu.org/licenses/>.
++*/
++
++using System;
++using System.Collections.Generic;
++using HarmonyLib;
++using KSPBuildTools;
++using UnityEngine;
++
++namespace Shabby.MaterialReplacement;
++
++public static class MaterialDefLibrary
++{
++	public static readonly Dictionary<string, MaterialDef> items = new();
++
++	public static void Load()
++	{
++		foreach (var node in GameDatabase.Instance.GetConfigNodes("SHABBY_MATERIAL_DEF")) {
++			var def = new MaterialDef(node);
++			if (string.IsNullOrEmpty(def.name) || !def.isValid) {
++				Log.Error($"[MaterialDef {def.name}] removing invalid definition");
++			} else {
++				items[def.name] = def;
++			}
++		}
++	}
++}
++
++public class MaterialDef : ILogContextProvider
++{
++	[Persistent] public string name;
++
++	[Persistent(name = nameof(displayName))]
++	private string _displayName = null;
++
++	public string displayName => _displayName ?? name;
++
++	[Persistent] public bool updateExisting = true;
++
++	[Persistent(name = "shader")] public string shaderName = null;
++	public readonly Shader shader = null;
++
++	[Persistent] public bool preserveRenderQueue = false;
++
++	public readonly Dictionary<string, bool> keywords;
++	public readonly Dictionary<string, float> floats;
++	public readonly Dictionary<string, Color> colors;
++	public readonly Dictionary<string, Vector4> vectors;
++	public readonly Dictionary<string, Texture> textures;
++
++	public readonly bool isValid = true;
++
++	public MaterialDef(ConfigNode node)
++	{
++		ConfigNode.LoadObjectFromConfig(this, node);
++
++		if (shaderName != null) {
++			shader = Shabby.FindShader(shaderName);
++			if (shader == null) {
++				this.LogError($"failed to find shader {shaderName}");
++				isValid = false;
++			}
++		}
++
++		if (!updateExisting && shader == null) {
++			this.LogError($"from-scratch material must define a valid shader");
++			isValid = false;
++		}
++
++		keywords = LoadDictionary<bool>(node, "KEYWORD");
++		floats = LoadDictionary<float>(node, "FLOAT");
++		colors = LoadDictionary<Color>(
++			node, "COLOR",
++			value => ParseColor(value, out var color) ? color : null);
++		vectors = LoadDictionary<Vector4>(node, "VECTOR");
++		textures = LoadDictionary<Texture>(
++			node, "TEXTURE",
++			value => GameDatabase.Instance.GetTexture(value, asNormalMap: false));
++	}
++
++	private static readonly Func<Type, string, object> ReadValue =
++		AccessTools.MethodDelegate<Func<Type, string, object>>(
++			AccessTools.DeclaredMethod(typeof(ConfigNode), "ReadValue"));
++
++	private Dictionary<string, T> LoadDictionary<T>(ConfigNode defNode, string propKind,
++		Func<string, object> parser = null)
++	{
++		var items = new Dictionary<string, T>();
++
++		var propNode = defNode.GetNode(propKind);
++		if (propNode == null) return items;
++
++		foreach (ConfigNode.Value item in propNode.values) {
++			var value = parser != null ? parser(item.value) : ReadValue(typeof(T), item.value);
++			if (value is T parsed) {
++				items[item.name] = parsed;
++			} else {
++				this.LogError($"failed to load {propKind} property {item.name} = {item.value}");
++			}
++		}
++
++		this.LogMessage($"loaded {items.Count} {propKind} properties");
++		return items;
++	}
++
++	public static bool ParseColor(string value, out Color color)
++	{
++		if (ColorUtility.TryParseHtmlString(value, out color)) return true;
++		if (ParseExtensions.TryParseColor(value, out color)) return true;
++		return false;
++	}
++
++	private bool CheckProperty(Material mat, string propName)
++	{
++		var exists = mat.HasProperty(propName);
++		if (!exists) this.LogWarning($"shader {mat.shader.name} does not have property {propName}");
++		return exists;
++	}
++
++	/// <summary>
++	/// Create a new material based on this definition. The material name is copied from the
++	/// passed reference material. In update-existing mode, all properties are also copied from
++	/// the reference material.
++	/// </summary>
++	public Material Instantiate(Material referenceMaterial)
++	{
++		if (!isValid) return new Material(referenceMaterial);
++
++		Material material;
++		if (updateExisting) {
++			material = new Material(referenceMaterial);
++			if (shader != null) material.shader = shader;
++		} else {
++			material = new Material(shader) { name = referenceMaterial.name };
++		}
++
++		// Replacing the shader resets the render queue to the shader's default.
++		if (preserveRenderQueue) material.renderQueue = referenceMaterial.renderQueue;
++
++		foreach (var kvp in keywords) {
++			if (!CheckProperty(material, kvp.Key)) continue;
++			if (kvp.Value) material.EnableKeyword(kvp.Key);
++			else material.DisableKeyword(kvp.Key);
++		}
++
++		foreach (var kvp in floats) {
++			if (CheckProperty(material, kvp.Key)) material.SetFloat(kvp.Key, kvp.Value);
++		}
++
++		foreach (var kvp in colors) {
++			if (CheckProperty(material, kvp.Key)) material.SetColor(kvp.Key, kvp.Value);
++		}
++
++		foreach (var kvp in vectors) {
++			if (CheckProperty(material, kvp.Key)) material.SetVector(kvp.Key, kvp.Value);
++		}
++
++		foreach (var kvp in textures) {
++			if (CheckProperty(material, kvp.Key)) material.SetTexture(kvp.Key, kvp.Value);
++		}
++
++		return material;
++	}
++
++	public string context() => $"MaterialDef {name}";
++}
+diff --git a/Source/MaterialReplacement/MaterialReplacement.cs b/Source/MaterialReplacement/MaterialReplacement.cs
+new file mode 100644
+index 0000000..dd31d10
+--- /dev/null
++++ b/Source/MaterialReplacement/MaterialReplacement.cs
+@@ -0,0 +1,100 @@
++﻿/*
++This file is part of Shabby.
++
++Shabby is free software: you can redistribute it and/or
++modify it under the terms of the GNU General Public License as published by
++the Free Software Foundation, either version 3 of the License, or
++(at your option) any later version.
++
++Shabby is distributed in the hope that it will be useful,
++but WITHOUT ANY WARRANTY; without even the implied warranty of
++MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++GNU General Public License for more details.
++
++You should have received a copy of the GNU General Public License
++along with Shabby.  If not, see
++<http://www.gnu.org/licenses/>.
++*/
++
++using System.Collections.Generic;
++using System.Linq;
++using HarmonyLib;
++using KSPBuildTools;
++using UnityEngine;
++
++namespace Shabby.MaterialReplacement;
++
++public class MaterialReplacement : ModelFilter
++{
++	public readonly MaterialDef materialDef = null;
++	private readonly Dictionary<Material, Material> replacedMaterials = new();
++
++	public MaterialReplacement(ConfigNode node) : base(node)
++	{
++		var defName = node.GetValue("materialDef");
++		if (string.IsNullOrEmpty(defName)) {
++			Log.Error("material replacement must reference a material definition");
++			return;
++		}
++
++		if (!MaterialDefLibrary.items.TryGetValue(defName, out materialDef)) {
++			Log.Error($"failed to find valid material definition {defName}");
++		}
++	}
++
++	public void ApplyToSharedMaterialIfNotIgnored(Renderer renderer)
++	{
++		if (MatchIgnored(renderer)) return;
++		var sharedMat = renderer.sharedMaterial;
++		if (sharedMat == null) return;
++		if (!replacedMaterials.TryGetValue(sharedMat, out var replacementMat)) {
++			replacementMat = materialDef.Instantiate(sharedMat);
++			replacedMaterials[sharedMat] = replacementMat;
++		}
++
++		renderer.sharedMaterial = replacementMat;
++	}
++}
++
++[HarmonyPatch(typeof(PartLoader), "CompileModel")]
++internal class MaterialReplacementPatch
++{
++	private static void Postfix(ref GameObject __result, ConfigNode partCfg)
++	{
++		const string replacementNodeName = "SHABBY_MATERIAL_REPLACE";
++		if (!partCfg.HasNode(replacementNodeName)) return;
++
++		var replacements = new List<MaterialReplacement>();
++		foreach (ConfigNode node in partCfg.nodes) {
++			if (node.name != replacementNodeName) continue;
++			var replacement = new MaterialReplacement(node);
++			if (replacement.materialDef != null) replacements.Add(replacement);
++		}
++
++		// Apply blanket replacements or material name replacements.
++		foreach (var renderer in __result.GetComponentsInChildren<Renderer>()) {
++			foreach (var replacement in replacements) {
++				if (!replacement.blanketApply && !replacement.MatchMaterial(renderer)) continue;
++				replacement.ApplyToSharedMaterialIfNotIgnored(renderer);
++				break;
++			}
++		}
++
++		// Apply transform replacements.
++		if (replacements.Any(rep => rep.targetTransforms.Count > 0)) {
++			foreach (var transform in __result.GetComponentsInChildren<Transform>()) {
++				foreach (var replacement in replacements) {
++					if (!replacement.MatchTransform(transform)) continue;
++					foreach (var renderer in transform.GetComponentsInChildren<Renderer>()) {
++						replacement.ApplyToSharedMaterialIfNotIgnored(renderer);
++					}
++
++					break;
++				}
++			}
++		}
++
++		var replacementNames = string.Join(", ", replacements.Select(rep => rep.materialDef.name));
++		Log.Debug($"applied material replacements {replacementNames}");
++	}
++}
+diff --git a/Source/MaterialReplacement/ModelFilter.cs b/Source/MaterialReplacement/ModelFilter.cs
+new file mode 100644
+index 0000000..3c5bb5d
+--- /dev/null
++++ b/Source/MaterialReplacement/ModelFilter.cs
+@@ -0,0 +1,55 @@
++﻿/*
++This file is part of Shabby.
++
++Shabby is free software: you can redistribute it and/or
++modify it under the terms of the GNU General Public License as published by
++the Free Software Foundation, either version 3 of the License, or
++(at your option) any later version.
++
++Shabby is distributed in the hope that it will be useful,
++but WITHOUT ANY WARRANTY; without even the implied warranty of
++MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++GNU General Public License for more details.
++
++You should have received a copy of the GNU General Public License
++along with Shabby.  If not, see
++<http://www.gnu.org/licenses/>.
++*/
++
++using System.Collections.Generic;
++using System.Linq;
++using KSPBuildTools;
++using UnityEngine;
++
++namespace Shabby.MaterialReplacement;
++
++public class ModelFilter
++{
++	public readonly HashSet<string> targetMaterials;
++	public readonly HashSet<string> targetTransforms;
++	public readonly bool blanketApply;
++
++	public readonly HashSet<string> ignoredMeshes;
++
++	public ModelFilter(ConfigNode node)
++	{
++		targetMaterials = node.GetValuesList("targetMaterial").ToHashSet();
++		targetTransforms = node.GetValuesList("targetTransform").ToHashSet();
++
++		if (targetMaterials.Count > 0 && targetTransforms.Count > 0) {
++			Log.Error("model filter may not specify both materials and transforms");
++			targetTransforms.Clear();
++		}
++
++		blanketApply = targetMaterials.Count == 0 && targetTransforms.Count == 0;
++
++		ignoredMeshes = node.GetValuesList("ignoreMesh").ToHashSet();
++	}
++
++	public bool MatchMaterial(Renderer renderer) =>
++		targetMaterials.Contains(renderer.sharedMaterial.name);
++
++	public bool MatchTransform(Transform transform) => targetTransforms.Contains(transform.name);
++
++	public bool MatchIgnored(Renderer renderer) => ignoredMeshes.Contains(renderer.transform.name);
++}
+diff --git a/Source/ModelFilter.cs b/Source/ModelFilter.cs
+deleted file mode 100644
+index 418b68f..0000000
+--- a/Source/ModelFilter.cs
++++ /dev/null
+@@ -1,54 +0,0 @@
+-﻿/*
+-This file is part of Shabby.
+-
+-Shabby is free software: you can redistribute it and/or
+-modify it under the terms of the GNU General Public License as published by
+-the Free Software Foundation, either version 3 of the License, or
+-(at your option) any later version.
+-
+-Shabby is distributed in the hope that it will be useful,
+-but WITHOUT ANY WARRANTY; without even the implied warranty of
+-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+-GNU General Public License for more details.
+-
+-You should have received a copy of the GNU General Public License
+-along with Shabby.  If not, see
+-<http://www.gnu.org/licenses/>.
+-*/
+-
+-using System.Collections.Generic;
+-using System.Linq;
+-using KSPBuildTools;
+-using UnityEngine;
+-
+-namespace Shabby
+-{
+-	public class ModelFilter
+-	{
+-		public readonly HashSet<string> targetMaterials;
+-		public readonly HashSet<string> targetTransforms;
+-		public readonly bool blanketApply;
+-
+-		public readonly HashSet<string> ignoredMeshes;
+-
+-		public ModelFilter(ConfigNode node)
+-		{
+-			targetMaterials = node.GetValuesList("targetMaterial").ToHashSet();
+-			targetTransforms = node.GetValuesList("targetTransform").ToHashSet();
+-
+-			if (targetMaterials.Count > 0 && targetTransforms.Count > 0) {
+-				Log.Error("model filter may not specify both materials and transforms");
+-				targetTransforms.Clear();
+-			}
+-
+-			blanketApply = targetMaterials.Count == 0 && targetTransforms.Count == 0;
+-
+-			ignoredMeshes = node.GetValuesList("ignoreMesh").ToHashSet();
+-		}
+-
+-		public bool MatchMaterial(Renderer renderer) => targetMaterials.Contains(renderer.sharedMaterial.name);
+-		public bool MatchTransform(Transform transform) => targetTransforms.Contains(transform.name);
+-
+-		public bool MatchIgnored(Renderer renderer) => ignoredMeshes.Contains(renderer.transform.name);
+-	}
+-}
+\ No newline at end of file
+diff --git a/Source/ShabLoader.cs b/Source/ShabBundleLoader.cs
+similarity index 52%
+rename from Source/ShabLoader.cs
+rename to Source/ShabBundleLoader.cs
+index a0efbd6..140bd52 100644
+--- a/Source/ShabLoader.cs
++++ b/Source/ShabBundleLoader.cs
+@@ -16,33 +16,30 @@ You should have received a copy of the GNU General Public License
+ <http://www.gnu.org/licenses/>.
+ */
+ 
+-using System;
+-using System.IO;
+ using System.Collections;
+-using System.Collections.Generic;
++using System.IO;
+ using KSPBuildTools;
+ using UnityEngine;
+ 
+-namespace Shabby
++namespace Shabby;
++
++[DatabaseLoaderAttrib(["shab"])]
++public class DatabaseLoaderTexture_SHAB : DatabaseLoader<GameDatabase.TextureInfo>
+ {
+-	[DatabaseLoaderAttrib(new string[] { "shab" })]
+-	public class DatabaseLoaderTexture_SHAB : DatabaseLoader<GameDatabase.TextureInfo>
++	public override IEnumerator Load(UrlDir.UrlFile urlFile, FileInfo file)
+ 	{
+-		public override IEnumerator Load(UrlDir.UrlFile urlFile, FileInfo file)
+-		{
+-			Log.Message($"loading '{urlFile.fullPath}'");
+-			var bundle = AssetBundle.LoadFromFile(urlFile.fullPath);
+-			if (!bundle) {
+-				Log.Warning($"could not load {urlFile.fullPath}");
+-			} else {
+-				Shader[] shaders = bundle.LoadAllAssets<Shader>();
+-				foreach (Shader shader in shaders) {
+-					Log.Debug($"adding {shader.name}");
+-					Shabby.AddShader(shader);
+-				}
++		Log.Message($"loading `{urlFile.fullPath}`");
++		var bundle = AssetBundle.LoadFromFile(urlFile.fullPath);
++		if (!bundle) {
++			Log.Warning($"could not load `{urlFile.fullPath}`");
++		} else {
++			var shaders = bundle.LoadAllAssets<Shader>();
++			foreach (var shader in shaders) {
++				Log.Debug($"adding custom shader `{shader.name}`");
++				Shabby.AddShader(shader);
+ 			}
+-
+-			yield break;
+ 		}
++
++		yield break;
+ 	}
+-}
+\ No newline at end of file
++}
+diff --git a/Source/Shabby.cs b/Source/Shabby.cs
+index db88ccb..c9f6882 100644
+--- a/Source/Shabby.cs
++++ b/Source/Shabby.cs
+@@ -17,257 +17,120 @@ You should have received a copy of the GNU General Public License
+ */
+ 
+ using System;
+-using System.IO;
+ using System.Collections.Generic;
+ using System.Linq;
+ using System.Reflection;
+-using System.Reflection.Emit;
+-using System.Runtime.CompilerServices;
+-using UnityEngine;
+ using HarmonyLib;
+ using KSPBuildTools;
+-using Mono.Cecil;
+-using Mono.Cecil.Cil;
+-using Mono.Cecil.Rocks;
+-using MonoMod.Utils;
+-using Code = Mono.Cecil.Cil.Code;
++using UnityEngine;
+ 
+-namespace Shabby
++namespace Shabby;
++
++[KSPAddon(KSPAddon.Startup.Instantly, true)]
++public class Shabby : MonoBehaviour
+ {
+-	struct Replacement
+-	{
+-		public Replacement(ConfigNode node)
+-		{
+-			name = node.GetValue(nameof(name));
+-			shader = node.GetValue(nameof(shader));
+-		}
++	private static Harmony harmony;
+ 
+-		public string name;
+-		public string shader;
+-	}
++	private static readonly Dictionary<string, Shader> shabShaders = [];
++	private static readonly Dictionary<string, string> nameReplacements = [];
++	private static readonly Dictionary<string, string> iconReplacements = [];
+ 
+-	[KSPAddon(KSPAddon.Startup.Instantly, true)]
+-	public class Shabby : MonoBehaviour
++	public static void AddShader(Shader shader)
+ 	{
+-		static Harmony harmony;
+-
+-		static Dictionary<string, Shader> loadedShaders;
+-
+-		public static readonly Dictionary<string, Shader> iconShaders = new Dictionary<string, Shader>();
+-
+-		static readonly Dictionary<string, Replacement> nameReplacements = new Dictionary<string, Replacement>();
+-
+-		public static void AddShader(Shader shader)
+-		{
+-			loadedShaders[shader.name] = shader;
+-		}
+-
+-		static Shader FindLoadedShader(string shaderName)
+-		{
+-			Shader shader;
+-			if (loadedShaders.TryGetValue(shaderName, out shader)) {
+-				Log.Debug($"custom shader: {shader.name}");
+-				return shader;
+-			}
++		shabShaders[shader.name] = shader;
++	}
+ 
+-			shader = Shader.Find(shaderName);
+-			//if (shader != null) {
+-			//	Debug.Log ($"[Shabby] stock shader: {shader.name}");
+-			//}
++	private static Shader FindLoadedShader(string shaderName)
++	{
++		if (shabShaders.TryGetValue(shaderName, out var shader)) {
++			Log.Debug($"custom shader: `{shader.name}`");
+ 			return shader;
+ 		}
+ 
+-		public static Shader FindShader(string shaderName)
+-		{
+-			Shader shader = null;
+-			if (nameReplacements.TryGetValue(shaderName, out var replacement)) {
+-				shader = FindLoadedShader(replacement.shader);
+-
+-				if (shader == null) {
+-					Log.Error($"failed to find shader {replacement.shader} to replace {shaderName}");
+-				}
+-			}
++		return Shader.Find(shaderName);
++	}
+ 
+-			if (shader == null) {
+-				shader = FindLoadedShader(shaderName);
++	public static Shader FindShader(string shaderName)
++	{
++		if (nameReplacements.TryGetValue(shaderName, out var replacementName)) {
++			var replacementShader = FindLoadedShader(replacementName);
++			if (replacementShader != null) {
++				return replacementShader;
+ 			}
+ 
+-			return shader;
+-		}
+-
+-		public static Shader TryFindIconShader(string shaderName)
+-		{
+-			if (!iconShaders.TryGetValue(shaderName, out var iconShader)) return null;
+-			Log.Debug($"custom icon shader {shaderName} -> {iconShader.name}");
+-			return iconShader;
++			Log.Error($"failed to find replacement shader `{replacementName}` for `{shaderName}`");
+ 		}
+ 
+-		public static void MMPostLoadCallback()
+-		{
+-			var configNodes = GameDatabase.Instance.GetConfigNodes("SHABBY");
+-			foreach (var shabbyNode in configNodes) {
+-				foreach (var replacementNode in shabbyNode.GetNodes("REPLACE")) {
+-					Replacement replacement = new Replacement(replacementNode);
+-					nameReplacements[replacement.name] = replacement;
+-				}
+-
+-				foreach (var iconNode in shabbyNode.GetNodes("ICON_SHADER")) {
+-					var shader = iconNode.GetValue("shader");
+-					var iconShaderName = iconNode.GetValue("iconShader");
+-					var iconShader = FindShader(iconShaderName ?? "");
+-					if (string.IsNullOrEmpty(shader) || iconShader == null) {
+-						Log.Error($"invalid icon shader specification {shader} -> {iconShaderName}");
+-					} else {
+-						iconShaders[shader] = iconShader;
+-					}
+-				}
+-			}
++		return FindLoadedShader(shaderName);
++	}
+ 
+-			MaterialDefLibrary.Load();
++	public static Shader TryFindIconShader(string shaderName)
++	{
++		if (!iconReplacements.TryGetValue(shaderName, out var iconShaderName)) {
++			return null;
+ 		}
+ 
+-		void Awake()
+-		{
+-			if (loadedShaders == null) {
+-				loadedShaders = new Dictionary<string, Shader>();
++		var iconShader = FindShader(iconShaderName);
++		Log.Debug($"custom icon shader `{shaderName}` -> `{iconShader.name}`");
++		return iconShader;
++	}
+ 
+-				harmony = new Harmony("Shabby");
+-				Log.Message("Harmony patching");
+-				foreach (var type in Assembly.GetExecutingAssembly().GetTypes()) {
+-					PatchClassProcessor processor = new(harmony, type);
+-					if (processor.Patch() is not List<MethodInfo> patchedMethods) continue;
+-					if (patchedMethods.Count == 0) {
+-						Log.Message($"`{type.Name}` skipped");
+-						continue;
+-					}
+-					Log.Message($"`{type.Name}` patched methods {string.Join(", ", patchedMethods.Select(m => $"`{m.Name}`"))}");
++	private void Awake()
++	{
++		harmony = new Harmony("Shabby");
++		Log.Message("Harmony patching");
++		foreach (var type in Assembly.GetExecutingAssembly().GetTypes()) {
++			try {
++				PatchClassProcessor processor = new(harmony, type);
++				if (processor.Patch() is not List<MethodInfo> patchedMethods) continue;
++				if (patchedMethods.Count == 0) {
++					Log.Message($"`{type.Name}` skipped");
++					continue;
+ 				}
+ 
+-				// Register as an explicit MM callback such that it is run before all reflected
+-				// callbacks (as used by most mods), which may wish to access the MaterialDef library.
+-				var addPostPatchCB = AccessTools.Method("ModuleManager.MMPatchLoader:AddPostPatchCallback");
+-				var delegateType = addPostPatchCB.GetParameters()[0].ParameterType;
+-				var callbackDelegate =
+-					Delegate.CreateDelegate(delegateType, typeof(Shabby), nameof(MMPostLoadCallback));
+-				addPostPatchCB.Invoke(null, new object[] { callbackDelegate });
++				Log.Message(
++					$"`{type.Name}` patched methods {string.Join(", ", patchedMethods.Select(m => $"`{m.Name}`"))}");
++			} catch (Exception e) {
++				Log.Error($"encountered exception while applying `{type.Name}`:\n{e}");
+ 			}
+ 		}
+ 
++		// Register as an explicit MM callback such that it is run before all reflected
++		// callbacks (as used by most mods), which may wish to access the MaterialDef library.
++		var addPostPatchCB =
++			AccessTools.Method("ModuleManager.MMPatchLoader:AddPostPatchCallback");
++		var delegateType = addPostPatchCB.GetParameters()[0].ParameterType;
++		var callbackDelegate =
++			Delegate.CreateDelegate(delegateType, typeof(Shabby), nameof(MMPostLoad));
++		addPostPatchCB.Invoke(null, [callbackDelegate]);
++	}
+ 
+-		private static MethodInfo mInfo_ShaderFind_Original;
+-		private static MethodInfo mInfo_ShaderFind_Replacement;
+-
+-		private void Start()
+-		{
+-			string cecilMethodName = "UnityEngine.Shader UnityEngine.Shader::Find(System.String)";
+-			mInfo_ShaderFind_Original = AccessTools.Method(typeof(Shader), nameof(Shader.Find));
+-			mInfo_ShaderFind_Replacement = AccessTools.Method(typeof(Shabby), nameof(Shabby.FindShader));
+-
+-			List<MethodBase> callSites = new List<MethodBase>();
+-
+-			Log.Debug("Beginning search for `Shader.Find` callsites");
+-
+-			// Don't use appdomain, we don't want to accidentally patch Unity itself and this avoid
+-			// having to iterate on the BCL and Unity assemblies.
+-			foreach (AssemblyLoader.LoadedAssembly kspAssembly in AssemblyLoader.loadedAssemblies) {
+-				if (kspAssembly.assembly == Assembly.GetExecutingAssembly())
+-					continue;
+-
+-// alternative implementation using Harmony instead of Cecil, but this is like 4x slower
+-#if false
+-				foreach (var type in kspAssembly.assembly.GetTypes()) {
+-					var methods =
+- type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly);
+-					foreach (var method in methods) {
+-						try {
+-							if (method.HasMethodBody() && !method.ContainsGenericParameters && !method.IsGenericMethod) {
+-								foreach (var instruction in PatchProcessor.ReadMethodBody(method)) {
+-									if (instruction.Key == OpCodes.Call) {
+-										if (object.ReferenceEquals(instruction.Value, mInfo_ShaderFind_Original)) {
+-											callSites.Add(method);
+-											break;
+-										}
+-									}
+-								}
+-							}
+-						} catch (Exception ex) {
+-							LogError($"exception while patching {method.Name}: {ex}");
+-						}
+-					}
+-				}
+-#else
+-				if (string.IsNullOrEmpty(kspAssembly.assembly?.Location))
+-					continue;
+-
+-				AssemblyDefinition assemblyDef;
+-				try {
+-					assemblyDef = AssemblyDefinition.ReadAssembly(kspAssembly.assembly.Location);
+-
+-					if (assemblyDef == null)
+-						throw new FileLoadException($"Couldn't read assembly \"{kspAssembly.assembly.Location}\"");
+-				} catch (Exception e) {
+-					Log.Warning($"Replace failed for assembly {kspAssembly.name}\n{e}");
+-					continue;
+-				}
+-
+-				foreach (ModuleDefinition moduleDef in assemblyDef.Modules) {
+-					foreach (TypeDefinition typeDef in moduleDef.GetAllTypes()) {
+-						foreach (MethodDefinition methodDef in typeDef.Methods) {
+-							if (!methodDef.HasBody)
+-								continue;
+-
+-							foreach (Instruction instruction in methodDef.Body.Instructions) {
+-								if (instruction.OpCode.Code == Code.Call
+-								    && instruction.Operand is MethodReference mRef
+-								    && mRef.FullName == cecilMethodName) {
+-									MethodBase callSite;
+-									try {
+-										callSite = methodDef.ResolveReflection();
+-
+-										if (callSite == null)
+-											throw new MemberAccessException();
+-									} catch {
+-										Log.Warning(
+-											$"Failed to patch method {assemblyDef.Name}::{typeDef.Name}.{methodDef.Name}");
+-										break;
+-									}
+-
+-									callSites.Add(callSite);
+-									break;
+-								}
+-							}
+-						}
+-					}
+-				}
+-
+-				assemblyDef.Dispose();
+-#endif
++	private static void LoadConfigs(Dictionary<string, string> library,
++		ConfigNode entries, string entryName, string fromKey, string toKey)
++	{
++		foreach (var entry in entries.GetNodes(entryName)) {
++			var from = entry.GetValue(fromKey);
++			var to = entry.GetValue(toKey);
++			if (string.IsNullOrEmpty(from) || string.IsNullOrEmpty(to)) {
++				Log.Error($"invalid {entryName} specification `{from}` ->`{to}`");
++			} else {
++				library[from] = to;
+ 			}
++		}
++	}
+ 
+-			MethodInfo callSiteTranspiler = AccessTools.Method(typeof(Shabby), nameof(Shabby.CallSiteTranspiler));
+-
+-			foreach (MethodBase callSite in callSites) {
+-				if (callSite == mInfo_ShaderFind_Replacement)
+-					continue;
+-
+-				try {
+-					harmony.Patch(callSite, null, null, new HarmonyMethod(callSiteTranspiler));
+-					Log.Debug($"Patching call site: {callSite.DeclaringType.Assembly.GetName().Name}::{callSite.DeclaringType}.{callSite.Name}");
+-				} catch (Exception e) {
+-					Log.Warning($"Failed to patch call site: {callSite.DeclaringType.Assembly.GetName().Name}::{callSite.DeclaringType}.{callSite.Name}\n{e.Message}\n{e.StackTrace}");
+-				}
+-			}
++	private static void MMPostLoad()
++	{
++		foreach (var shabbyNode in GameDatabase.Instance.GetConfigNodes("SHABBY")) {
++			LoadConfigs(nameReplacements, shabbyNode, "REPLACE", "name", "shader");
++			LoadConfigs(iconReplacements, shabbyNode, "ICON_SHADER", "shader", "iconShader");
+ 		}
+ 
+-		static IEnumerable<CodeInstruction> CallSiteTranspiler(IEnumerable<CodeInstruction> instructions)
+-		{
+-			foreach (CodeInstruction instruction in instructions) {
+-				if (instruction.opcode == OpCodes.Call &&
+-				    ReferenceEquals(instruction.operand, mInfo_ShaderFind_Original))
+-					instruction.operand = mInfo_ShaderFind_Replacement;
++		MaterialReplacement.MaterialDefLibrary.Load();
++	}
+ 
+-				yield return instruction;
+-			}
+-		}
++	private void Start()
++	{
++		ShaderFindOverride.ReplaceCallSites(harmony);
+ 	}
+ }
+diff --git a/Source/Shabby.csproj b/Source/Shabby.csproj
+index 628923c..57adc86 100644
+--- a/Source/Shabby.csproj
++++ b/Source/Shabby.csproj
+@@ -3,7 +3,11 @@
+ 
+   <!-- MSBuild Dependencies -->
+   <ItemGroup>
+-    <PackageReference Include="KSPBuildTools" Version="0.0.3-alpha.4" />
++    <PackageReference Include="Krafs.Publicizer" Version="2.3.0">
++      <PrivateAssets>all</PrivateAssets>
++      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
++    </PackageReference>
++    <PackageReference Include="KSPBuildTools" Version="0.0.4"/>
+     <PackageReference Include="MinVer" Version="5.0.0">
+       <PrivateAssets>all</PrivateAssets>
+       <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
+@@ -37,6 +41,12 @@
+     </Reference>
+   </ItemGroup>
+ 
++  <!-- Publicizer -->
++  <ItemGroup>
++    <Publicize Include="Assembly-CSharp"/>
++    <Publicize Include="UnityEngine.CoreModule:UnityEngine.Object.m_CachedPtr"/>
++  </ItemGroup>
++
+   <!-- Version Files -->
+   <ItemGroup>
+     <KSPVersionFile Include=".">
+diff --git a/Source/ShaderFindOverride.cs b/Source/ShaderFindOverride.cs
+new file mode 100644
+index 0000000..ec45e64
+--- /dev/null
++++ b/Source/ShaderFindOverride.cs
+@@ -0,0 +1,143 @@
++using System;
++using System.Collections.Generic;
++using System.IO;
++using System.Reflection;
++using System.Reflection.Emit;
++using HarmonyLib;
++using KSPBuildTools;
++using Mono.Cecil;
++using Mono.Cecil.Rocks;
++using MonoMod.Utils;
++using UnityEngine;
++using Code = Mono.Cecil.Cil.Code;
++
++namespace Shabby;
++
++internal static class ShaderFindOverride
++{
++	private const string cecilMethodName =
++		"UnityEngine.Shader UnityEngine.Shader::Find(System.String)";
++
++	private static readonly MethodInfo mInfo_ShaderFind_Original =
++		AccessTools.Method(typeof(Shader), nameof(Shader.Find));
++
++	private static readonly MethodInfo mInfo_ShaderFind_Replacement =
++		AccessTools.Method(typeof(Shabby), nameof(Shabby.FindShader));
++
++	private static readonly HarmonyMethod hMethod_CallSiteTranspiler =
++		new(AccessTools.Method(typeof(ShaderFindOverride), nameof(CallSiteTranspiler)));
++
++	internal static void ReplaceCallSites(Harmony harmony)
++	{
++		var callSites = new List<MethodBase>();
++
++		Log.Debug("Beginning search for `Shader.Find` callsites");
++
++		// Don't use appdomain, we don't want to accidentally patch Unity itself and this avoid
++		// having to iterate on the BCL and Unity assemblies.
++		foreach (var kspAssembly in AssemblyLoader.loadedAssemblies) {
++			if (kspAssembly.assembly == Assembly.GetExecutingAssembly())
++				continue;
++
++// alternative implementation using Harmony instead of Cecil, but this is like 4x slower
++#if false
++			foreach (var type in kspAssembly.assembly.GetTypes()) {
++				var methods = type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic |
++				                              BindingFlags.Instance | BindingFlags.Static |
++				                              BindingFlags.DeclaredOnly);
++				foreach (var method in methods) {
++					try {
++						if (method.HasMethodBody() && !method.ContainsGenericParameters &&
++						    !method.IsGenericMethod) {
++							foreach (var instruction in PatchProcessor.ReadMethodBody(method)) {
++								if (instruction.Key == OpCodes.Call) {
++									if (ReferenceEquals(instruction.Value,
++										    mInfo_ShaderFind_Original)) {
++										callSites.Add(method);
++										break;
++									}
++								}
++							}
++						}
++					} catch (Exception ex) {
++						Log.Error($"exception while patching {method.Name}: {ex}");
++					}
++				}
++			}
++#else
++			if (string.IsNullOrEmpty(kspAssembly.assembly?.Location))
++				continue;
++
++			AssemblyDefinition assemblyDef;
++			try {
++				assemblyDef = AssemblyDefinition.ReadAssembly(kspAssembly.assembly.Location);
++
++				if (assemblyDef == null)
++					throw new FileLoadException(
++						$"Couldn't read assembly \"{kspAssembly.assembly.Location}\"");
++			} catch (Exception e) {
++				Log.Warning($"Replace failed for assembly {kspAssembly.name}\n{e}");
++				continue;
++			}
++
++			foreach (var moduleDef in assemblyDef.Modules) {
++				foreach (var typeDef in moduleDef.GetAllTypes()) {
++					foreach (var methodDef in typeDef.Methods) {
++						if (!methodDef.HasBody)
++							continue;
++
++						foreach (var instruction in methodDef.Body.Instructions) {
++							if (instruction.OpCode.Code == Code.Call
++							    && instruction.Operand is MethodReference mRef
++							    && mRef.FullName == cecilMethodName) {
++								MethodBase callSite;
++								try {
++									callSite = methodDef.ResolveReflection();
++
++									if (callSite == null)
++										throw new MemberAccessException();
++								} catch {
++									Log.Warning(
++										$"Failed to patch method {assemblyDef.Name}::{typeDef.Name}.{methodDef.Name}");
++									break;
++								}
++
++								callSites.Add(callSite);
++								break;
++							}
++						}
++					}
++				}
++			}
++
++			assemblyDef.Dispose();
++#endif
++		}
++
++		foreach (var callSite in callSites) {
++			if (callSite == mInfo_ShaderFind_Replacement)
++				continue;
++
++			try {
++				harmony.Patch(callSite, null, null, hMethod_CallSiteTranspiler);
++				Log.Debug(
++					$"Patching call site: {callSite.DeclaringType.Assembly.GetName().Name}::{callSite.DeclaringType}.{callSite.Name}");
++			} catch (Exception e) {
++				Log.Warning(
++					$"Failed to patch call site: {callSite.DeclaringType.Assembly.GetName().Name}::{callSite.DeclaringType}.{callSite.Name}\n{e.Message}\n{e.StackTrace}");
++			}
++		}
++	}
++
++	private static IEnumerable<CodeInstruction> CallSiteTranspiler(
++		IEnumerable<CodeInstruction> instructions)
++	{
++		foreach (var instruction in instructions) {
++			if (instruction.opcode == OpCodes.Call &&
++			    ReferenceEquals(instruction.operand, mInfo_ShaderFind_Original))
++				instruction.operand = mInfo_ShaderFind_Replacement;
++
++			yield return instruction;
++		}
++	}
++}

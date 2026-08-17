@@ -1,0 +1,41 @@
+000_AluminiumTextureLoader is the compiled Aluminium fork of
+KSPTextureLoader 1.0.36.0 for the native Unity 2021 Apple Silicon runtime.
+
+Upstream input:
+- Tag: v1.0.36
+- Commit: cda0e0fea05c372369b8464c01035616501d8d28
+
+Definitive patched source:
+- ~/Developer/Kerbal/AluminiumTextureLoader
+- Branch: aluminium-unity2021-arm
+- Commit: 0ed8b2e8c50fc30ec77248cc30ee4601a7b9985e
+
+Compatibility changes:
+- Unity 2021-compatible UnityFS bundle parsing and writing.
+- Exact requested-mip handling for compressed textures whose selected DXT
+  dimensions are invalid; those selected mips are decoded to one RGBA32 mip.
+- Native bundle-buffer disposal and texture-creation compatibility fixes.
+- An early process gate in TextureLoader.Awake() that enables this fork only
+  for a native macOS arm64 KSP process.
+
+Retained readable source deltas in the reconstruction pack:
+- ../patches/ksptextureloader-unity2021.patch
+  SHA-256 6fddff76b43b361c6ae427891c4a6bee0bc7de344e499056583a085e0bd383ed
+- ../patches/ksptextureloader-native-arm.patch
+  SHA-256 5e67ee0a488ed3c300148ffad8577ebc62466917745a872163ee4c4a41ec76da
+
+Active compiled output:
+- Plugins/KSPTextureLoader.dll
+- SHA-256 02484a6af4b1e9de79d777fe76266c59968d30b6846cbe0fa027fbce6c44626d
+
+Canonical source-build check:
+- Local references: ~/Developer/Kerbal/KSPUnity2021References
+- Release output SHA-256: 7a25d6e56975e25c5090659fc09df1f42726c3ce177bb8a7910ac0d2415a49ed
+- This newly compiled check output is not deployed; the active hash above is
+  the runtime-confirmed installer payload.
+
+Runtime status:
+- Earlier exact-mip tests passed reduced-quality Main Menu and KSC controls.
+- The corrected clean KSPNative package loaded before Aluminium and passed
+  Main Menu, Space Center, and editor startup on 2026-08-17 without a
+  KSPTextureLoader exception.

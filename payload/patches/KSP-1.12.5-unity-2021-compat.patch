@@ -1,0 +1,701 @@
+diff --git a/AddonLoader.cs b/AddonLoader.cs
+index 00df842..a8d3bfb 100644
+--- a/AddonLoader.cs
++++ b/AddonLoader.cs
+@@ -132,6 +132,13 @@ public class AddonLoader : MonoBehaviour
+ 				for (int num = types.Length; j < num; j++)
+ 				{
+ 					Type type = types[j];
++					if (type.FullName == "KSPCommunityFixes.KSPCommunityFixes" ||
++						type.FullName == "KSPCommunityFixes.Performance.KSPCFFastLoader" ||
++						type.FullName == "KSPCommunityFixes.Performance.ConfigNodePerf")
++					{
++						Debug.LogWarning("[Unity 2021 Compatibility] Skipping incompatible KSPCommunityFixes patch bootstrap: " + type.FullName);
++						continue;
++					}
+ 					if (!type.IsSubclassOf(typeof(MonoBehaviour)))
+ 					{
+ 						if (type != typeof(MonoBehaviour))
+diff --git a/AssemblyLoader.cs b/AssemblyLoader.cs
+index 4a225ad..40d11ac 100644
+--- a/AssemblyLoader.cs
++++ b/AssemblyLoader.cs
+@@ -6,9 +6,11 @@ using System.IO;
+ using System.Reflection;
+ using System.Runtime.CompilerServices;
+ using System.Security;
++using System.Security.Cryptography;
+ using System.Text;
+ using KSP.Testing;
+ using Mono.Cecil;
++using Mono.Cecil.Cil;
+ using Mono.Collections.Generic;
+ using UnityEngine;
+ 
+@@ -727,7 +729,7 @@ public static class AssemblyLoader
+ 				}
+ 				while (true)
+ 				{
+-					assembly = Assembly.LoadFrom(path);
++					assembly = LoadUnity2021KopernicusCompatibleAssembly(path);
+ 					return;
+ 				}
+ 			}
+@@ -881,6 +883,306 @@ public static class AssemblyLoader
+ 		}
+ 	}
+ 
++	private static Assembly LoadUnity2021KopernicusCompatibleAssembly(string path)
++	{
++		string normalizedPath = path.Replace('\\', '/');
++		bool isKopernicus = string.Equals(Path.GetFileName(path), "Kopernicus.dll", StringComparison.OrdinalIgnoreCase) &&
++			normalizedPath.IndexOf("/GameData/Kopernicus/Plugins/", StringComparison.OrdinalIgnoreCase) >= 0;
++		if (isKopernicus)
++		{
++			return LoadUnity2021KopernicusAssembly(path);
++		}
++		bool isParallax = string.Equals(Path.GetFileName(path), "ParallaxContinued.dll", StringComparison.OrdinalIgnoreCase) &&
++			normalizedPath.IndexOf("/GameData/ParallaxContinued/Plugins/", StringComparison.OrdinalIgnoreCase) >= 0;
++		if (isParallax)
++		{
++			return LoadUnity2021ParallaxAssembly(path);
++		}
++		return Assembly.LoadFrom(path);
++	}
++
++	private static Assembly LoadUnity2021KopernicusAssembly(string path)
++	{
++		DefaultAssemblyResolver resolver = new DefaultAssemblyResolver();
++		string pluginDirectory = Path.GetDirectoryName(path);
++		string gameDataDirectory = Directory.GetParent(Directory.GetParent(pluginDirectory).FullName).FullName;
++		resolver.AddSearchDirectory(pluginDirectory);
++		// Cecil writes the in-memory assembly after resolving all of its direct
++		// references. Kopernicus release-247 still requests Harmony 2.2.1 while
++		// KSP's normal loader has already selected Harmony 2.4.2; retain the
++		// installed 2.2.1 compatibility copy solely for this metadata pass.
++		resolver.AddSearchDirectory(Path.Combine(gameDataDirectory, "Technicolor/Plugins"));
++		resolver.AddSearchDirectory(Path.Combine(gameDataDirectory, "000_Harmony"));
++		resolver.AddSearchDirectory(Path.Combine(gameDataDirectory, "ModularFlightIntegrator"));
++		resolver.AddSearchDirectory(Path.GetDirectoryName(typeof(object).Assembly.Location));
++		AssemblyDefinition definition = AssemblyDefinition.ReadAssembly(path, new ReaderParameters
++		{
++			AssemblyResolver = resolver
++		});
++		try
++		{
++			int patchedTextureCreates = 0;
++			foreach (ModuleDefinition module in definition.Modules)
++			{
++				foreach (TypeDefinition type in module.Types)
++				{
++					patchedTextureCreates += PatchTextureInternalCreate(type);
++				}
++			}
++
++			if (patchedTextureCreates == 0)
++			{
++				UnityEngine.Debug.LogWarning("[Unity 2021 Compatibility] Kopernicus required no Texture2D.Internal_Create ABI repairs; loading the original assembly.");
++				return Assembly.LoadFrom(path);
++			}
++
++			using (MemoryStream output = new MemoryStream())
++			{
++				definition.Write(output);
++				UnityEngine.Debug.LogWarning("[Unity 2021 Compatibility] Repaired Kopernicus for Unity 2021: " + patchedTextureCreates + " Texture2D.Internal_Create call(s).");
++				return Assembly.Load(output.ToArray());
++			}
++		}
++		finally
++		{
++			definition = null;
++		}
++	}
++
++	private static int PatchTextureInternalCreate(TypeDefinition type)
++	{
++		int patchedCalls = 0;
++		foreach (MethodDefinition method in type.Methods)
++		{
++			if (!method.HasBody)
++			{
++				continue;
++			}
++			Instruction[] instructions = method.Body.Instructions.ToArray();
++			foreach (Instruction instruction in instructions)
++			{
++				MethodReference target = instruction.Operand as MethodReference;
++				if (target == null || target.Name != "Internal_Create" || target.DeclaringType == null ||
++					!target.DeclaringType.Namespace.Equals("UnityEngine", StringComparison.Ordinal))
++				{
++					continue;
++				}
++
++				int flagsIndex = -1;
++				for (int i = 0; i < target.Parameters.Count; i++)
++				{
++					if (target.Parameters[i].ParameterType.FullName == "UnityEngine.Experimental.Rendering.TextureCreationFlags")
++					{
++						flagsIndex = i;
++						break;
++					}
++				}
++				if (flagsIndex <= 0 || target.Parameters[flagsIndex - 1].ParameterType.FullName == "UnityEngine.TextureColorSpace")
++				{
++					continue;
++				}
++
++				Instruction flagsLoad = instruction.Previous;
++				for (int i = flagsIndex + 1; i < target.Parameters.Count; i++)
++				{
++					flagsLoad = flagsLoad.Previous;
++				}
++				method.Body.GetILProcessor().InsertBefore(flagsLoad, Instruction.Create(OpCodes.Ldc_I4_0));
++				TypeReference textureColorSpace = new TypeReference("UnityEngine", "TextureColorSpace", target.DeclaringType.Module, target.DeclaringType.Scope, true);
++				target.Parameters.Insert(flagsIndex, new ParameterDefinition(textureColorSpace));
++				patchedCalls++;
++			}
++		}
++		foreach (TypeDefinition nestedType in type.NestedTypes)
++		{
++			patchedCalls += PatchTextureInternalCreate(nestedType);
++		}
++		return patchedCalls;
++	}
++
++	// Parallax Continued 1.0.4 was built against Unity 2019's eleven-argument
++	// DrawMeshInstancedIndirect overload. Unity 2021 requires LightProbeUsage as
++	// a twelfth argument. Keep the release DLL byte-identical on disk and repair
++	// its six call sites only in the assembly image that KSP loads.
++	private const string Parallax104Sha256 = "d49a54068a0e481d744e8b87943c49533b2959146c5dae4063245d7f4a8c5427";
++
++	private static Assembly LoadUnity2021ParallaxAssembly(string path)
++	{
++		if (!string.Equals(ComputeSha256(path), Parallax104Sha256, StringComparison.OrdinalIgnoreCase))
++		{
++			UnityEngine.Debug.LogWarning("[Unity 2021 Compatibility] Parallax DLL hash is not the pinned 1.0.4 release; loading it unchanged.");
++			return Assembly.LoadFrom(path);
++		}
++		DefaultAssemblyResolver resolver = new DefaultAssemblyResolver();
++		string pluginDirectory = Path.GetDirectoryName(path);
++		string gameDataDirectory = Directory.GetParent(Directory.GetParent(pluginDirectory).FullName).FullName;
++		resolver.AddSearchDirectory(pluginDirectory);
++		resolver.AddSearchDirectory(Path.Combine(gameDataDirectory, "Kopernicus/Plugins"));
++		resolver.AddSearchDirectory(Path.Combine(gameDataDirectory, "000_KSPBurst/Plugins"));
++		resolver.AddSearchDirectory(Path.Combine(gameDataDirectory, "000_Harmony"));
++		resolver.AddSearchDirectory(Path.Combine(gameDataDirectory, "000_AluminiumTextureLoader/Plugins"));
++		resolver.AddSearchDirectory(Path.Combine(gameDataDirectory, "ModularFlightIntegrator"));
++		resolver.AddSearchDirectory(Path.GetDirectoryName(typeof(object).Assembly.Location));
++		AssemblyDefinition definition = AssemblyDefinition.ReadAssembly(path, new ReaderParameters
++		{
++			AssemblyResolver = resolver
++		});
++		try
++		{
++			int patchedIndirectDraws = 0;
++			int clampedScatterBufferCounts = 0;
++			int removedTextureLimitForces = 0;
++			foreach (ModuleDefinition module in definition.Modules)
++			{
++				foreach (TypeDefinition type in module.Types)
++				{
++					patchedIndirectDraws += PatchParallaxIndirectDrawCalls(type);
++					clampedScatterBufferCounts += ClampParallaxZeroDensityBufferCounts(type);
++					removedTextureLimitForces += RemoveParallaxSkyboxTextureLimitForce(type);
++				}
++			}
++			if (patchedIndirectDraws != 6 || clampedScatterBufferCounts != 3 || removedTextureLimitForces != 1)
++			{
++				UnityEngine.Debug.LogError("[Unity 2021 Compatibility] Parallax 1.0.4 repair shape changed (DrawMesh=" + patchedIndirectDraws + ", bufferCounts=" + clampedScatterBufferCounts + ", textureLimit=" + removedTextureLimitForces + "); loading the release DLL unchanged.");
++				return Assembly.LoadFrom(path);
++			}
++			using (MemoryStream output = new MemoryStream())
++			{
++				definition.Write(output);
++				UnityEngine.Debug.LogWarning("[Unity 2021 Compatibility] Repaired Parallax 1.0.4 in memory: six indirect draws, three zero-density buffer counts, and one skybox texture-limit force.");
++				return Assembly.Load(output.ToArray());
++			}
++		}
++		finally
++		{
++			definition = null;
++		}
++	}
++
++	private static int PatchParallaxIndirectDrawCalls(TypeDefinition type)
++	{
++		int patchedCalls = 0;
++		foreach (MethodDefinition method in type.Methods)
++		{
++			if (!method.HasBody)
++			{
++				continue;
++			}
++			foreach (Instruction instruction in method.Body.Instructions.ToArray())
++			{
++				MethodReference target = instruction.Operand as MethodReference;
++				if (target == null || target.Name != "DrawMeshInstancedIndirect" || target.DeclaringType == null ||
++					target.DeclaringType.FullName != "UnityEngine.Graphics" || target.Parameters.Count != 11)
++				{
++					continue;
++				}
++				MethodReference replacement = new MethodReference(target.Name, target.ReturnType, target.DeclaringType)
++				{
++					HasThis = target.HasThis,
++					ExplicitThis = target.ExplicitThis,
++					CallingConvention = target.CallingConvention
++				};
++				foreach (ParameterDefinition parameter in target.Parameters)
++				{
++					replacement.Parameters.Add(new ParameterDefinition(parameter.ParameterType));
++				}
++				TypeReference lightProbeUsage = new TypeReference("UnityEngine.Rendering", "LightProbeUsage", target.DeclaringType.Module, target.DeclaringType.Scope, true);
++				replacement.Parameters.Add(new ParameterDefinition(lightProbeUsage));
++				method.Body.GetILProcessor().InsertBefore(instruction, Instruction.Create(OpCodes.Ldc_I4_0));
++				instruction.Operand = replacement;
++				patchedCalls++;
++			}
++		}
++		foreach (TypeDefinition nestedType in type.NestedTypes)
++		{
++			patchedCalls += PatchParallaxIndirectDrawCalls(nestedType);
++		}
++		return patchedCalls;
++	}
++
++	// Unity rejects ComputeBuffer(0, ...). The supported zero-density setting
++	// should mean no generated scatters, not a failed allocation. Preserve the
++	// release DLL on disk and clamp Parallax's three allocation counts in memory.
++	private static int ClampParallaxZeroDensityBufferCounts(TypeDefinition type)
++	{
++		if (type.FullName != "Parallax.ScatterRenderer")
++		{
++			return 0;
++		}
++		int patchedCounts = 0;
++		foreach (MethodDefinition method in type.Methods)
++		{
++			if (!method.HasBody || method.Name != "Initialize")
++			{
++				continue;
++			}
++			foreach (Instruction instruction in method.Body.Instructions.ToArray())
++			{
++				MethodReference target = instruction.Operand as MethodReference;
++				if (target == null || target.Name != "CeilToInt" || target.DeclaringType == null ||
++					target.DeclaringType.FullName != "UnityEngine.Mathf" || target.Parameters.Count != 1)
++				{
++					continue;
++				}
++				MethodReference max = new MethodReference("Max", target.ReturnType, target.DeclaringType)
++				{
++					HasThis = false,
++					CallingConvention = target.CallingConvention
++				};
++				max.Parameters.Add(new ParameterDefinition(target.ReturnType));
++				max.Parameters.Add(new ParameterDefinition(target.ReturnType));
++				var il = method.Body.GetILProcessor();
++				il.InsertAfter(instruction, Instruction.Create(OpCodes.Ldc_I4_1));
++				il.InsertAfter(instruction.Next, Instruction.Create(OpCodes.Call, max));
++				patchedCounts++;
++			}
++		}
++		return patchedCounts;
++	}
++
++	private static int RemoveParallaxSkyboxTextureLimitForce(TypeDefinition type)
++	{
++		int removedCalls = 0;
++		if (type.FullName == "Parallax.Scaled_System.SkyboxControl")
++		{
++			foreach (MethodDefinition method in type.Methods)
++			{
++				if (!method.HasBody || method.Name != "ExtractSkyboxFrom")
++				{
++					continue;
++				}
++				foreach (Instruction instruction in method.Body.Instructions.ToArray())
++				{
++					MethodReference target = instruction.Operand as MethodReference;
++					if (target == null || target.Name != "set_masterTextureLimit" || target.DeclaringType == null ||
++						target.DeclaringType.FullName != "UnityEngine.QualitySettings" || instruction.Previous == null ||
++						instruction.Previous.OpCode != OpCodes.Ldc_I4_0)
++					{
++						continue;
++					}
++					Instruction value = instruction.Previous;
++					method.Body.GetILProcessor().Remove(value);
++					method.Body.GetILProcessor().Remove(instruction);
++					removedCalls++;
++				}
++			}
++		}
++		foreach (TypeDefinition nestedType in type.NestedTypes)
++		{
++			removedCalls += RemoveParallaxSkyboxTextureLimitForce(nestedType);
++		}
++		return removedCalls;
++	}
++
++	private static string ComputeSha256(string path)
++	{
++		using (FileStream stream = File.OpenRead(path))
++		using (SHA256 sha256 = SHA256.Create())
++		{
++			return BitConverter.ToString(sha256.ComputeHash(stream)).Replace("-", string.Empty).ToLowerInvariant();
++		}
++	}
++
+ 	public class LoadedTypes : Dictionary<Type, List<Type>>
+ 	{
+ 		public void Add(Type baseType, Type type)
+@@ -1405,7 +1707,46 @@ public static class AssemblyLoader
+ 		assemblyName.Version = null;
+ 		try
+ 		{
+-			value = Assembly.Load(assemblyName);
++			Assembly[] assemblies = AppDomain.CurrentDomain.GetAssemblies();
++			for (int i = 0; i < assemblies.Length; i++)
++			{
++				AssemblyName name = assemblies[i].GetName();
++				if (string.Equals(name.Name, assemblyName.Name, StringComparison.OrdinalIgnoreCase) && name.Version >= version)
++				{
++					value = assemblies[i];
++					break;
++				}
++			}
++			if (value == null)
++			{
++				for (int j = 0; j < availableAssemblies.Count; j++)
++				{
++					AssemblyInfo candidateInfo = availableAssemblies[j];
++					AssemblyName candidateName = AssemblyName.GetAssemblyName(candidateInfo.path);
++					if (string.Equals(candidateName.Name, assemblyName.Name, StringComparison.OrdinalIgnoreCase) && candidateName.Version >= version)
++					{
++						value = Assembly.LoadFrom(candidateInfo.path);
++						break;
++					}
++				}
++			}
++			if (value == null)
++			{
++				for (int j = 0; j < loadedAssemblies.Count; j++)
++				{
++					LoadedAssembly candidate = loadedAssemblies[j];
++					AssemblyName candidateName = AssemblyName.GetAssemblyName(candidate.path);
++					if (string.Equals(candidateName.Name, assemblyName.Name, StringComparison.OrdinalIgnoreCase) && candidateName.Version >= version)
++					{
++						value = Assembly.LoadFrom(candidate.path);
++						break;
++					}
++				}
++			}
++			if (value == null)
++			{
++				value = Assembly.Load(assemblyName);
++			}
+ 			if (value.GetName().Version >= version)
+ 			{
+ 				while (true)
+diff --git a/KSP.UI.Screens/RDSceneSpawner.cs b/KSP.UI.Screens/RDSceneSpawner.cs
+index b592f5e..6553d83 100644
+--- a/KSP.UI.Screens/RDSceneSpawner.cs
++++ b/KSP.UI.Screens/RDSceneSpawner.cs
+@@ -11,7 +11,7 @@ namespace KSP.UI.Screens
+ 
+ 		private DefaultReflectionMode oldReflectionMode;
+ 
+-		private Cubemap oldReflection;
++		private Texture oldReflection;
+ 
+ 		private void Awake()
+ 		{
+diff --git a/MapView.cs b/MapView.cs
+index 172d7e4..71c59a7 100644
+--- a/MapView.cs
++++ b/MapView.cs
+@@ -294,36 +294,8 @@ public class MapView : MonoBehaviour
+ 		started = false;
+ 		spaceCameraHome = ScaledSpace.Instance.transform;
+ 		mainCamera = FlightCamera.fetch;
+-		TimingManager.LateUpdateAdd(TimingManager.TimingStage.BetterLateThanNever, delegate
+-		{
+-			if (started)
+-			{
+-				while (true)
+-				{
+-					switch (5)
+-					{
+-					case 0:
+-						break;
+-					default:
+-						if (updateMap)
+-						{
+-							while (true)
+-							{
+-								switch (6)
+-								{
+-								case 0:
+-									break;
+-								default:
+-									MapNode.MoveAwayFromEachOthers();
+-									return;
+-								}
+-							}
+-						}
+-						return;
+-					}
+-				}
+-			}
+-		});
++		MapRenderFinalizer mapRenderFinalizer = base.gameObject.AddComponent<MapRenderFinalizer>();
++		mapRenderFinalizer.Initialize(this);
+ 		if (OrbitLinesMaterialStatic != null)
+ 		{
+ 			orbitLinesMaterial = new Material(OrbitLinesMaterialStatic);
+@@ -339,6 +311,31 @@ public class MapView : MonoBehaviour
+ 		GameEvents.LaunchSiteFound.Add(AddLaunchSiteNode);
+ 	}
+ 
++	internal void FinalizeMapRenderFrame()
++	{
++		if (!started || !MapIsEnabled)
++		{
++			return;
++		}
++		// This is executed by the map-only finalizer after ordinary LateUpdates.
++		MapCamera.FinalizeMapRenderTransform();
++		foreach (OrbitDriver orbitDriver in Planetarium.Orbits)
++		{
++			if (orbitDriver != null && orbitDriver.Renderer != null)
++			{
++				orbitDriver.Renderer.FinalizeMapOrbitLine();
++			}
++		}
++		foreach (MapNode allNode in MapNode.AllMapNodes)
++		{
++			allNode.NodeUpdate();
++		}
++		if (updateMap)
++		{
++			MapNode.MoveAwayFromEachOthers();
++		}
++	}
++
+ 	public IEnumerator Start()
+ 	{
+ 		VectorLine.SetCamera3D(PlanetariumCamera.Camera);
+@@ -1062,3 +1059,33 @@ public class MapView : MonoBehaviour
+ 		return 1f + (num - 1f) * (Mathf.Pow(ecc, eccOffsetPower) / Mathf.Pow(0.9f, eccOffsetPower));
+ 	}
+ }
++
++[DefaultExecutionOrder(10000)]
++internal sealed class MapRenderFinalizer : MonoBehaviour
++{
++	private MapView mapView;
++
++	internal void Initialize(MapView owner)
++	{
++		mapView = owner;
++	}
++
++	private void LateUpdate()
++	{
++		if (mapView == null)
++		{
++			return;
++		}
++		if (MapView.MapIsEnabled)
++		{
++			mapView.FinalizeMapRenderFrame();
++		}
++		else if (ScaledCamera.Instance != null && ScaledCamera.Instance.enabled)
++		{
++			// Map exit reparents this camera under ScaledSpace. Reapply its world
++			// pose after every ordinary LateUpdate so subsequent parent motion cannot
++			// make the flight sky and Sun inherit the active vessel's attitude.
++			ScaledCamera.Instance.FinalizeFlightRenderTransform();
++		}
++	}
++}
+diff --git a/OrbitRendererBase.cs b/OrbitRendererBase.cs
+index 7b984fc..02575da 100644
+--- a/OrbitRendererBase.cs
++++ b/OrbitRendererBase.cs
+@@ -323,6 +323,23 @@ public class OrbitRendererBase : MonoBehaviour
+ 		DrawNodes();
+ 	}
+ 
++	public void FinalizeMapOrbitLine()
++	{
++		int mode;
++		if (driver.updateMode != OrbitDriver.UpdateMode.IDLE)
++		{
++			mode = (int)drawMode;
++		}
++		else
++		{
++			mode = 0;
++		}
++		// Re-run the renderer's normal draw path from the final map-camera pose.
++		// This updates Vectrosity's baked line geometry without bypassing spline,
++		// fade, draw-mode, or 2D/3D handling.
++		DrawOrbit((DrawMode)mode);
++	}
++
+ 	public void SetColor(Color color)
+ 	{
+ 		nodeColor = color;
+diff --git a/PlanetariumCamera.cs b/PlanetariumCamera.cs
+index 336ba7d..e403d12 100644
+--- a/PlanetariumCamera.cs
++++ b/PlanetariumCamera.cs
+@@ -487,6 +487,20 @@ public class PlanetariumCamera : MonoBehaviour, IKSPCamera
+ 		}
+ 	}
+ 
++	public void FinalizeMapRenderTransform()
++	{
++		if (target == null || pivot == null)
++		{
++			return;
++		}
++		// The focused MapObject is this pivot's parent and can move or rotate in
++		// its own LateUpdate. Reapply the map controls after that update so the
++		// rendered camera never inherits a vessel's final-frame attitude.
++		endRot = Quaternion.AngleAxis(camHdg * 57.29578f + (float)Planetarium.InverseRotAngle, Vector3.up);
++		pivot.rotation = endRot;
++		pivot.Rotate(base.transform.right, camPitch * 57.29578f, Space.World);
++	}
++
+ 	protected void onVesselSwitching(Vessel from, Vessel to)
+ 	{
+ 		if (!(from != null))
+@@ -524,6 +538,19 @@ public class PlanetariumCamera : MonoBehaviour, IKSPCamera
+ 
+ 	public int SetTarget(CelestialBody body)
+ 	{
++		if (body == null)
++		{
++			return -1;
++		}
++		for (int i = 0; i < targets.Count; i++)
++		{
++			MapObject mapObject = targets[i];
++			if (mapObject != null && mapObject.celestialBody == body)
++			{
++				SetTarget(mapObject);
++				return i;
++			}
++		}
+ 		return SetTarget(body.name);
+ 	}
+ 
+@@ -542,7 +569,14 @@ public class PlanetariumCamera : MonoBehaviour, IKSPCamera
+ 				return tgtIdx;
+ 			}
+ 		}
+-		SetTarget(FlightGlobals.ActiveVessel.mapObject);
++		if (FlightGlobals.ActiveVessel != null && FlightGlobals.ActiveVessel.mapObject != null)
++		{
++			SetTarget(FlightGlobals.ActiveVessel.mapObject);
++		}
++		else
++		{
++			UnityEngine.Debug.LogWarning("PlanetariumCamera: Ignoring invalid target index " + tgtIdx + " because no active vessel fallback exists in " + HighLogic.LoadedScene);
++		}
+ 		return -1;
+ 	}
+ 
+diff --git a/ScaledCamera.cs b/ScaledCamera.cs
+index 572e298..8abe7cc 100644
+--- a/ScaledCamera.cs
++++ b/ScaledCamera.cs
+@@ -52,6 +52,11 @@ public class ScaledCamera : MonoBehaviour
+ 	}
+ 
+ 	private void LateUpdate()
++	{
++		FinalizeFlightRenderTransform();
++	}
++
++	public void FinalizeFlightRenderTransform()
+ 	{
+ 		if (!tgtRef)
+ 		{
+@@ -67,7 +72,11 @@ public class ScaledCamera : MonoBehaviour
+ 			}
+ 		}
+ 		base.transform.position = ScaledSpace.LocalToScaledSpace(tgtRef.position);
+-		base.transform.localRotation = tgtRef.rotation;
++		// tgtRef.rotation is a world-space rotation. The scaled camera is parented
++		// under ScaledSpace after leaving map view, so assigning it as a local
++		// rotation applies the parent frame a second time and lets the flight sky
++		// and Sun move independently of the terrain camera.
++		base.transform.rotation = tgtRef.rotation;
+ 	}
+ 
+ 	public void SetTarget(Transform newTarget)
+diff --git a/ScienceWidget.cs b/ScienceWidget.cs
+index 72b5434..00ca6d3 100644
+--- a/ScienceWidget.cs
++++ b/ScienceWidget.cs
+@@ -1,17 +1,45 @@
+ using TMPro;
++using UnityEngine;
++using UnityEngine.UI;
+ 
+ public class ScienceWidget : CurrencyWidget
+ {
+ 	public TextMeshProUGUI text;
+ 
++	private Material iconMaterial;
++
++	private Material textMaterial;
++
+ 	private void Awake()
+ 	{
++		// The panel uses Transparent+2 so it remains visible above facility
++		// canvases. Metal honors that queue strictly, so keep the panel there
++		// and place its icon and number one queue later instead of letting the
++		// panel render over them.
++		Image background = gameObject.GetChild("Background").GetComponent<Image>();
++		Image foreground = gameObject.GetChild("Foreground").GetComponent<Image>();
++		Image icon = gameObject.GetChild("CurrencyIcon").GetComponent<Image>();
++		int renderQueue = Mathf.Max(background.material.renderQueue, foreground.material.renderQueue) + 1;
++		iconMaterial = new Material(icon.material);
++		iconMaterial.renderQueue = renderQueue;
++		icon.material = iconMaterial;
++		textMaterial = new Material(text.fontSharedMaterial);
++		textMaterial.renderQueue = renderQueue;
++		text.fontSharedMaterial = textMaterial;
+ 		GameEvents.OnScienceChanged.Add(onScienceChange);
+ 	}
+ 
+ 	private void OnDestroy()
+ 	{
+ 		GameEvents.OnScienceChanged.Remove(onScienceChange);
++		if (iconMaterial != null)
++		{
++			Object.Destroy(iconMaterial);
++		}
++		if (textMaterial != null)
++		{
++			Object.Destroy(textMaterial);
++		}
+ 	}
+ 
+ 	private void onScienceChange(float sci, TransactionReasons reason)
+diff --git a/TextureScale.cs b/TextureScale.cs
+index ddfc260..afe00af 100644
+--- a/TextureScale.cs
++++ b/TextureScale.cs
+@@ -50,7 +50,7 @@ public class TextureScale
+ 		{
+ 			PointScale(newHeight);
+ 		}
+-		tex.Resize(newWidth, newHeight);
++		tex.Reinitialize(newWidth, newHeight);
+ 		tex.SetPixels(newColors);
+ 		tex.Apply();
+ 	}

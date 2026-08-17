@@ -1,0 +1,1345 @@
+diff --git a/src/KSPTextureLoader/Format/Bundle/BlocksInfo.cs b/src/KSPTextureLoader/Format/Bundle/BlocksInfo.cs
+index 47b4acd..61ccc98 100644
+--- a/src/KSPTextureLoader/Format/Bundle/BlocksInfo.cs
++++ b/src/KSPTextureLoader/Format/Bundle/BlocksInfo.cs
+@@ -17,17 +17,33 @@ internal readonly struct BundleNode(string path, long offset, long size, uint fl
+     public override string ToString() => $"{Path} (offset={Offset}, size={Size})";
+ }
+
++internal readonly struct BundleBlock(
++    long uncompressedOffset,
++    long compressedOffset,
++    uint uncompressedSize,
++    uint compressedSize,
++    BundleCompressionType compression
++)
++{
++    public readonly long UncompressedOffset = uncompressedOffset;
++    public readonly long CompressedOffset = compressedOffset;
++    public readonly uint UncompressedSize = uncompressedSize;
++    public readonly uint CompressedSize = compressedSize;
++    public readonly BundleCompressionType Compression = compression;
++}
++
++internal sealed class BundleBlocksInfo
++{
++    public readonly List<BundleBlock> Blocks = [];
++    public readonly List<BundleNode> Nodes = [];
++}
++
+ /// <summary>
+-/// Parser for the decompressed UnityFS "blocks info". Only the directory of
+-/// contained files is returned; the block list is skipped since the mounted
+-/// path lets Unity's VFS handle block decompression.
++/// Parser for the decompressed UnityFS blocks and contained-file directory.
+ /// </summary>
+ internal static class BlocksInfo
+ {
+-    // Each block entry is uncompressedSize (u32) + compressedSize (u32) + flags (u16).
+-    const long BlockEntrySize = 10;
+-
+-    public static List<BundleNode> ParseNodes(EndianBinaryReader reader)
++    public static BundleBlocksInfo Parse(EndianBinaryReader reader, long blockDataStart)
+     {
+         reader.BigEndian = true;
+         reader.Skip(16); // uncompressed data hash
+@@ -35,22 +51,40 @@ internal static class BlocksInfo
+         int blockCount = reader.ReadInt32();
+         if (blockCount < 0)
+             throw new InvalidDataException($"invalid block count {blockCount}");
+-        reader.Skip(blockCount * BlockEntrySize);
++        var result = new BundleBlocksInfo();
++        long uncompressedOffset = 0;
++        long compressedOffset = blockDataStart;
++        for (int i = 0; i < blockCount; ++i)
++        {
++            uint uncompressedSize = reader.ReadUInt32();
++            uint compressedSize = reader.ReadUInt32();
++            var compression = (BundleCompressionType)(reader.ReadUInt16() & 0x3f);
++            result.Blocks.Add(
++                new BundleBlock(
++                    uncompressedOffset,
++                    compressedOffset,
++                    uncompressedSize,
++                    compressedSize,
++                    compression
++                )
++            );
++            uncompressedOffset += uncompressedSize;
++            compressedOffset += compressedSize;
++        }
+
+         int nodeCount = reader.ReadInt32();
+         if (nodeCount < 0)
+             throw new InvalidDataException($"invalid node count {nodeCount}");
+
+-        var nodes = new List<BundleNode>(nodeCount);
+         for (int i = 0; i < nodeCount; ++i)
+         {
+             long offset = reader.ReadInt64();
+             long size = reader.ReadInt64();
+             uint flags = reader.ReadUInt32();
+             string path = reader.ReadCString();
+-            nodes.Add(new BundleNode(path, offset, size, flags));
++            result.Nodes.Add(new BundleNode(path, offset, size, flags));
+         }
+
+-        return nodes;
++        return result;
+     }
+ }
+diff --git a/src/KSPTextureLoader/Format/Bundle/BundleDirectory.cs b/src/KSPTextureLoader/Format/Bundle/BundleDirectory.cs
+index 9ef7a70..7bb8359 100644
+--- a/src/KSPTextureLoader/Format/Bundle/BundleDirectory.cs
++++ b/src/KSPTextureLoader/Format/Bundle/BundleDirectory.cs
+@@ -1,8 +1,10 @@
+ using System;
+ using System.Collections.Generic;
++using System.IO;
+ using System.Threading.Tasks;
+ using KSPTextureLoader.Utils;
+ using Unity.Collections;
++using Unity.Collections.LowLevel.Unsafe;
+
+ namespace KSPTextureLoader.Format.Bundle;
+
+@@ -12,23 +14,155 @@ namespace KSPTextureLoader.Format.Bundle;
+ /// block data. Used by <see cref="BundleIndex"/> to discover the internal
+ /// <c>CAB-&lt;hash&gt;</c> name needed to build <c>archive:/</c> paths.
+ /// </summary>
++internal sealed class BundleLayout
++{
++    public readonly string DiskPath;
++    public readonly List<BundleBlock> Blocks;
++    public readonly List<BundleNode> Nodes;
++
++    public BundleLayout(string diskPath, BundleBlocksInfo info)
++    {
++        DiskPath = diskPath;
++        Blocks = info.Blocks;
++        Nodes = info.Nodes;
++    }
++
++    public BundleNode FindNode(string path)
++    {
++        string name = Path.GetFileName(path);
++        foreach (var node in Nodes)
++            if (string.Equals(Path.GetFileName(node.Path), name, StringComparison.OrdinalIgnoreCase))
++                return node;
++        throw new FileNotFoundException($"bundle entry \"{path}\" not found", DiskPath);
++    }
++
++    public Task<LargeNativeArray<byte>> ReadAsync(BundleNode node, long offset, long size) =>
++        Task.Run(() => ReadInnerAsync(node, offset, size));
++
++    async Task<LargeNativeArray<byte>> ReadInnerAsync(BundleNode node, long offset, long size)
++    {
++        if (offset < 0 || size < 0 || offset > node.Size - size)
++            throw new ArgumentOutOfRangeException(nameof(offset));
++
++        var output = await AllocatorUtil.CreateNativeArrayHGlobalAsync<byte>(
++            size,
++            NativeArrayOptions.UninitializedMemory
++        );
++        if (size == 0)
++            return output;
++
++        try
++        {
++            long start = node.Offset + offset;
++            long end = start + size;
++            foreach (var block in Blocks)
++            {
++                long blockStart = block.UncompressedOffset;
++                long blockEnd = blockStart + block.UncompressedSize;
++                if (blockEnd <= start || blockStart >= end)
++                    continue;
++
++                using var compressed = await BundleDirectory.ReadDiskAsync(
++                    DiskPath,
++                    block.CompressedOffset,
++                    block.CompressedSize
++                ).ConfigureAwait(false);
++
++                long copyStart = Math.Max(start, blockStart);
++                long copyEnd = Math.Min(end, blockEnd);
++                long copySize = copyEnd - copyStart;
++                long sourceOffset = copyStart - blockStart;
++                long destinationOffset = copyStart - start;
++
++                unsafe
++                {
++                    if (block.Compression == BundleCompressionType.None)
++                    {
++                        UnsafeUtility.MemCpy(
++                            output.GetUnsafePtr() + destinationOffset,
++                            compressed.GetUnsafePtr() + sourceOffset,
++                            copySize
++                        );
++                    }
++                    else
++                    {
++                        using var decompressed = new LargeNativeArray<byte>(
++                            block.UncompressedSize,
++                            Allocator.Persistent,
++                            NativeArrayOptions.UninitializedMemory
++                        );
++                        BundleCompression.DecompressInto(
++                            block.Compression,
++                            compressed.GetUnsafePtr(),
++                            checked((int)block.CompressedSize),
++                            decompressed.GetUnsafePtr(),
++                            checked((int)block.UncompressedSize)
++                        );
++                        UnsafeUtility.MemCpy(
++                            output.GetUnsafePtr() + destinationOffset,
++                            decompressed.GetUnsafePtr() + sourceOffset,
++                            copySize
++                        );
++                    }
++                }
++            }
++
++            return output;
++        }
++        catch
++        {
++            output.DisposeExt();
++            throw;
++        }
++    }
++}
++
+ internal static class BundleDirectory
+ {
+-    public static async Task<List<BundleNode>> ReadAsync(string diskPath)
++    internal static Task<LargeNativeArray<byte>> ReadDiskAsync(
++        string path,
++        long offset,
++        long size
++    ) =>
++        Task.Run(async () =>
++        {
++            var data = await AllocatorUtil.CreateNativeArrayHGlobalAsync<byte>(
++                size,
++                NativeArrayOptions.UninitializedMemory
++            ).ConfigureAwait(false);
++            try
++            {
++                using var file = File.OpenRead(path);
++                if (offset < 0 || size < 0 || offset > file.Length - size)
++                    throw new EndOfStreamException($"invalid read at {offset} for {size} bytes");
++                file.Position = offset;
++                var buffer = new byte[64 * 1024];
++                long position = 0;
++                while (position < size)
++                {
++                    int count = file.Read(buffer, 0, (int)Math.Min(buffer.Length, size - position));
++                    if (count == 0)
++                        throw new EndOfStreamException($"unexpected EOF reading \"{path}\"");
++                    data.CopyRangeFrom(position, buffer, count);
++                    position += count;
++                }
++                return data;
++            }
++            catch
++            {
++                data.DisposeExt();
++                throw;
++            }
++        });
++
++    public static async Task<BundleLayout> ReadAsync(string diskPath)
+     {
+         long fileLength = new System.IO.FileInfo(diskPath).Length;
+
+         // The header (signature + a few strings + sizes) is tiny; a small prefix
+         // is always enough to parse it and locate the blocks info.
+         long prefixLength = Math.Min(fileLength, 4096);
+-        var prefix = await FileLoader.ReadFileContentsAsync(
+-            new FileLoader.FileReadInfo
+-            {
+-                path = diskPath,
+-                offset = 0,
+-                length = prefixLength,
+-            }
+-        );
++        var prefix = await ReadDiskAsync(diskPath, 0, prefixLength).ConfigureAwait(false);
+
+         BundleHeader header;
+         try
+@@ -46,14 +180,11 @@ internal static class BundleDirectory
+             prefix.DisposeExt();
+         }
+
+-        var compressed = await FileLoader.ReadFileContentsAsync(
+-            new FileLoader.FileReadInfo
+-            {
+-                path = diskPath,
+-                offset = header.BlocksInfoStart,
+-                length = header.CompressedBlocksInfoSize,
+-            }
+-        );
++        var compressed = await ReadDiskAsync(
++            diskPath,
++            header.BlocksInfoStart,
++            header.CompressedBlocksInfoSize
++        ).ConfigureAwait(false);
+
+         try
+         {
+@@ -73,8 +204,12 @@ internal static class BundleDirectory
+                     (int)header.UncompressedBlocksInfoSize
+                 );
+
+-                return BlocksInfo.ParseNodes(
+-                    new EndianBinaryReader(uncompressed.GetUnsafePtr(), uncompressed.Length)
++                return new BundleLayout(
++                    diskPath,
++                    BlocksInfo.Parse(
++                        new EndianBinaryReader(uncompressed.GetUnsafePtr(), uncompressed.Length),
++                        header.BlockDataStart
++                    )
+                 );
+             }
+         }
+diff --git a/src/KSPTextureLoader/Format/Bundle/BundleIndex.cs b/src/KSPTextureLoader/Format/Bundle/BundleIndex.cs
+index 204d7cb..0e55913 100644
+--- a/src/KSPTextureLoader/Format/Bundle/BundleIndex.cs
++++ b/src/KSPTextureLoader/Format/Bundle/BundleIndex.cs
+@@ -4,22 +4,23 @@ using System.IO;
+ using System.Threading.Tasks;
+ using KSPTextureLoader.Utils;
+ using UnityEngine;
++using UnityEngine.Experimental.Rendering;
++using static KSPTextureLoader.Format.DDS.DDSUtil;
+
+ namespace KSPTextureLoader.Format.Bundle;
+
+ /// <summary>
+-/// A cached, parse-once index of the texture content of a single mounted asset
++/// A cached, parse-once index of the texture content of a single asset
+ /// bundle. Building it parses the UnityFS directory and serialized file(s) once
+ /// (object table, type trees and the <c>AssetBundle.m_Container</c> name map);
+ /// after that each <see cref="LoadTextureAsync"/> is a dictionary lookup plus a
+-/// single <c>AsyncReadManager</c> read of just that texture's pixels.
++/// read of just that texture's pixels from the bundle file.
+ /// </summary>
+ ///
+ /// <remarks>
+-/// The bundle MUST be loaded (mounted) by Unity when <see cref="BuildAsync"/>
+-/// runs, since all content is read through <c>archive:/</c> virtual paths. The
++/// The bundle is read directly from disk and is never mounted by Unity. The
+ /// index itself holds only managed metadata (no pixel data and no native
+-/// buffers), so it needs no disposal and lives as long as the bundle handle.
++/// buffers), so it needs no disposal.
+ /// Targets Unity 2019.4 (serialized file format 17); requires type trees.
+ /// </remarks>
+ internal sealed class BundleIndex
+@@ -28,9 +29,7 @@ internal sealed class BundleIndex
+     const int AssetBundleClassId = 142;
+
+     /// <param name="Info">The texture's parsed metadata.</param>
+-    /// <param name="SerializedArchivePath">archive:/ path of the serialized file the texture lives in.</param>
+-    /// <param name="Cab">The <c>CAB-&lt;hash&gt;</c> base name, for resolving the .resS path.</param>
+-    readonly record struct Entry(Texture2DInfo Info, string SerializedArchivePath, string Cab);
++    readonly record struct Entry(Texture2DInfo Info, BundleLayout Layout, BundleNode Node);
+
+     readonly Dictionary<string, Entry> entries;
+     readonly List<string> names;
+@@ -68,25 +67,22 @@ internal sealed class BundleIndex
+     const long TextureRegionCap = 1024;
+
+     /// <summary>
+-    /// Build the index for the bundle at <paramref name="bundleDiskPath"/>, which
+-    /// must currently be mounted by Unity.
++    /// Build the index for the bundle at <paramref name="bundleDiskPath"/>.
+     /// </summary>
+     public static Task<BundleIndex> BuildAsync(string bundleDiskPath)
+     {
+         return Task.Run(async () =>
+         {
+-            var nodes = await BundleDirectory.ReadAsync(bundleDiskPath);
++            var layout = await BundleDirectory.ReadAsync(bundleDiskPath);
+
+             // Index every serialized file in parallel.
+             var jobs = new List<Task<PartialIndex>>();
+-            foreach (var node in nodes)
++            foreach (var node in layout.Nodes)
+             {
+                 if (IsResource(node.Path))
+                     continue;
+
+-                string archivePath = ArchivePath(node.Path, node.Path);
+-                string cab = StripExtension(LastComponent(node.Path));
+-                jobs.Add(ReadAndIndexAsync(archivePath, cab, node.Size));
++                jobs.Add(ReadAndIndexAsync(layout, node));
+             }
+
+             var entries = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
+@@ -119,12 +115,12 @@ internal sealed class BundleIndex
+     /// <summary>
+     /// Index one serialized file: read its metadata, then batch-read just the
+     /// field headers of its <c>Texture2D</c> objects (never their inline pixels)
+-    /// plus the <c>AssetBundle</c> object's container map, in a single dispatch.
++    /// plus the <c>AssetBundle</c> object's container map.
+     /// Returns null if the file isn't a serialized file we can parse.
+     /// </summary>
+-    static async Task<PartialIndex> ReadAndIndexAsync(string archivePath, string cab, long fileSize)
++    static async Task<PartialIndex> ReadAndIndexAsync(BundleLayout layout, BundleNode node)
+     {
+-        var file = await ReadMetadataAsync(archivePath, fileSize);
++        var file = await ReadMetadataAsync(layout, node);
+         if (file is null)
+             return null;
+
+@@ -147,71 +143,46 @@ internal sealed class BundleIndex
+         if (textureObjs.Count == 0)
+             return result;
+
+-        // One capped header read per texture, plus the full AssetBundle object
+-        // (for m_Container), batched into a single AsyncReadManager dispatch.
+-        var ranges = new List<ReadRange>(textureObjs.Count + 1);
+-        foreach (var obj in textureObjs)
+-        {
+-            ranges.Add(
+-                new ReadRange(
+-                    file.ObjectDataOffset(obj),
+-                    Math.Min((long)obj.ByteSize, TextureRegionCap)
+-                )
+-            );
+-        }
+-
+-        int bundleRange = -1;
+-        if (hasBundle)
+-        {
+-            bundleRange = ranges.Count;
+-            ranges.Add(new ReadRange(file.ObjectDataOffset(bundleObj), bundleObj.ByteSize));
+-        }
+-
+         var entriesByPathId = new Dictionary<long, Entry>(textureObjs.Count);
+
+-        using var regions = await VfsReader.ReadRangesAsync(archivePath, ranges);
+-
+-        // Parse each texture's header; collect any that need their full object.
+-        List<int> incomplete = null;
+-        for (int i = 0; i < textureObjs.Count; ++i)
++        // Read only each texture object's small field header.
++        foreach (var obj in textureObjs)
+         {
+-            var obj = textureObjs[i];
+-            bool complete = obj.ByteSize <= TextureRegionCap;
+             try
+             {
+-                var info = Texture2DInfo.Extract(file, obj, regions.ReaderFor(i), complete);
+-                AddTexture(result, entriesByPathId, obj, info, archivePath, cab);
+-            }
+-            catch (IncompleteObjectRegionException)
+-            {
+-                (incomplete ??= []).Add(i);
+-            }
+-            catch
+-            {
+-                // Couldn't parse this texture; skip it.
+-            }
+-        }
+-
+-        // Rare: re-read the full object for textures whose header didn't fit.
+-        if (incomplete is not null)
+-        {
+-            foreach (var i in incomplete)
+-            {
+-                var obj = textureObjs[i];
++                long regionSize = Math.Min((long)obj.ByteSize, TextureRegionCap);
++                using var region = await layout.ReadAsync(
++                    node,
++                    file.ObjectDataOffset(obj),
++                    regionSize
++                );
++                Texture2DInfo info;
+                 try
+                 {
+-                    using var full = await VfsReader.ReadAsync(
+-                        archivePath,
++                    unsafe
++                    {
++                        info = Texture2DInfo.Extract(
++                            file,
++                            obj,
++                            new EndianBinaryReader(region.GetUnsafePtr(), region.Length),
++                            obj.ByteSize <= TextureRegionCap
++                        );
++                    }
++                }
++                catch (IncompleteObjectRegionException)
++                {
++                    using var full = await layout.ReadAsync(
++                        node,
+                         file.ObjectDataOffset(obj),
+                         obj.ByteSize
+                     );
+-                    var info = ExtractComplete(file, obj, full);
+-                    AddTexture(result, entriesByPathId, obj, info, archivePath, cab);
+-                }
+-                catch
+-                {
+-                    // Couldn't parse this texture; skip it.
++                    info = ExtractComplete(file, obj, full);
+                 }
++                AddTexture(result, entriesByPathId, obj, info, layout, node);
++            }
++            catch
++            {
++                // Couldn't parse this texture; skip it.
+             }
+         }
+
+@@ -221,8 +192,20 @@ internal sealed class BundleIndex
+         {
+             try
+             {
+-                var container = file.ReadObjectFrom(bundleObj, regions.ReaderFor(bundleRange))
+-                    .Field("m_Container");
++                using var bundleRegion = await layout.ReadAsync(
++                    node,
++                    file.ObjectDataOffset(bundleObj),
++                    bundleObj.ByteSize
++                );
++                TypeTreeValue bundleValue;
++                unsafe
++                {
++                    bundleValue = file.ReadObjectFrom(
++                        bundleObj,
++                        new EndianBinaryReader(bundleRegion.GetUnsafePtr(), bundleRegion.Length)
++                    );
++                }
++                var container = bundleValue.Field("m_Container");
+                 IndexContainer(container, entriesByPathId, result.Entries);
+             }
+             catch
+@@ -242,15 +225,15 @@ internal sealed class BundleIndex
+     /// <see cref="SerializedFile.ReadObjectFrom"/> and the parsed tables, never
+     /// <c>ReadObject</c>.
+     /// </summary>
+-    static async Task<SerializedFile> ReadMetadataAsync(string archivePath, long fileSize)
++    static async Task<SerializedFile> ReadMetadataAsync(BundleLayout layout, BundleNode node)
+     {
+-        long prefixLength = Math.Min(fileSize, MetadataPrefix);
++        long prefixLength = Math.Min(node.Size, MetadataPrefix);
+
+         long dataOffset;
+-        using (var prefix = await VfsReader.ReadAsync(archivePath, 0, prefixLength))
++        using (var prefix = await layout.ReadAsync(node, 0, prefixLength))
+         {
+             dataOffset = PeekDataOffset(prefix);
+-            if (dataOffset < 0 || dataOffset > fileSize)
++            if (dataOffset < 0 || dataOffset > node.Size)
+                 return null;
+
+             if (dataOffset <= prefix.Length)
+@@ -258,7 +241,7 @@ internal sealed class BundleIndex
+         }
+
+         // The metadata is larger than our prefix; read exactly the metadata region.
+-        using var meta = await VfsReader.ReadAsync(archivePath, 0, dataOffset);
++        using var meta = await layout.ReadAsync(node, 0, dataOffset);
+         return ParseMetadata(meta);
+     }
+
+@@ -300,11 +283,11 @@ internal sealed class BundleIndex
+         Dictionary<long, Entry> entriesByPathId,
+         SerializedObject obj,
+         Texture2DInfo info,
+-        string archivePath,
+-        string cab
++        BundleLayout layout,
++        BundleNode node
+     )
+     {
+-        var entry = new Entry(info, archivePath, cab);
++        var entry = new Entry(info, layout, node);
+         entriesByPathId[obj.PathId] = entry;
+         result.Names.Add(info.Name);
+
+@@ -346,7 +329,7 @@ internal sealed class BundleIndex
+     }
+
+     /// <summary>
+-    /// Load the named texture's pixels through <c>archive:/</c> and wrap them in a
++    /// Load the named texture's pixels directly from the bundle and wrap them in a
+     /// <see cref="CPUTexture2D"/>. No re-parsing occurs; only the pixel bytes are
+     /// read.
+     /// </summary>
+@@ -366,8 +349,9 @@ internal sealed class BundleIndex
+         LargeNativeArray<byte> data;
+         if (info.Streamed)
+         {
+-            string resPath = ResolveStreamPath(entry.Cab, info.StreamPath);
+-            data = await VfsReader.ReadAsync(resPath, info.StreamOffset, info.StreamSize);
++            var resource = entry.Layout.FindNode(info.StreamPath);
++            data = await entry.Layout.ReadAsync(resource, info.StreamOffset, info.StreamSize)
++                .ConfigureAwait(false);
+         }
+         else
+         {
+@@ -376,11 +360,11 @@ internal sealed class BundleIndex
+                     $"texture \"{info.Name}\" has no inline image data and no stream data"
+                 );
+
+-            data = await VfsReader.ReadAsync(
+-                entry.SerializedArchivePath,
++            data = await entry.Layout.ReadAsync(
++                entry.Node,
+                 info.ImageDataOffset,
+                 info.ImageDataLength
+-            );
++            ).ConfigureAwait(false);
+         }
+
+         // Create() takes ownership of `data` (and frees it if the format is
+@@ -396,23 +380,95 @@ internal sealed class BundleIndex
+         return texture;
+     }
+
+-    static bool IsResource(string path) =>
+-        path.EndsWith(".resS", StringComparison.OrdinalIgnoreCase)
+-        || path.EndsWith(".resource", StringComparison.OrdinalIgnoreCase);
+-
+-    static string ArchivePath(string serializedNodePath, string entryPath)
++    internal sealed class RawTexture : IDisposable
+     {
+-        string cab = StripExtension(LastComponent(serializedNodePath));
+-        return $"archive:/{cab}/{LastComponent(entryPath)}";
++        public LargeNativeArray<byte> Data;
++        public GraphicsFormat Format;
++        public int Width;
++        public int Height;
++        public int MipCount;
++        public FilterMode FilterMode;
++        public int AnisoLevel;
++        public float MipMapBias;
++        public TextureWrapMode WrapU;
++        public TextureWrapMode WrapV;
++        public TextureWrapMode WrapW;
++
++        public void Dispose() => Data.DisposeExt();
+     }
+
+-    static string ResolveStreamPath(string cab, string streamPath)
++    public async Task<RawTexture> ReadTextureAsync(
++        string assetName,
++        int mipLimit,
++        bool? linear
++    )
+     {
+-        if (streamPath.StartsWith("archive:", StringComparison.OrdinalIgnoreCase))
+-            return streamPath;
+-        return $"archive:/{cab}/{LastComponent(streamPath)}";
++        if (NormalizeName(assetName) is not string key || !entries.TryGetValue(key, out var entry))
++            throw new FileNotFoundException($"no Texture2D for \"{assetName}\" in bundle");
++
++        var info = entry.Info;
++        bool srgb = linear is bool isLinear ? !isLinear : info.ColorSpace != 0;
++        var format = GraphicsFormatUtility.GetGraphicsFormat(
++            (TextureFormat)info.TextureFormat,
++            srgb
++        );
++        int droppedMips = Math.Min(Math.Max(mipLimit, 0), info.MipCount - 1);
++        // Preserve the exact quality-selected mip.  The caller converts an
++        // invalid compressed selection to one RGBA mip instead of silently
++        // retaining a larger compressed mip chain.
++        int originalSize = GetFaceMipChainSize(
++            info.Width,
++            info.Height,
++            info.MipCount,
++            format
++        );
++        int width = Math.Max(1, info.Width >> droppedMips);
++        int height = Math.Max(1, info.Height >> droppedMips);
++        int mipCount = info.MipCount - droppedMips;
++        int reducedSize = GetFaceMipChainSize(width, height, mipCount, format);
++        long sourceSize = info.Streamed ? info.StreamSize : info.ImageDataLength;
++        if (sourceSize < originalSize)
++            throw new InvalidDataException(
++                $"texture \"{info.Name}\" has {sourceSize} pixel bytes; expected {originalSize}"
++            );
++
++        BundleNode node;
++        long offset;
++        if (info.Streamed)
++        {
++            node = entry.Layout.FindNode(info.StreamPath);
++            offset = info.StreamOffset;
++        }
++        else
++        {
++            node = entry.Node;
++            offset = info.ImageDataOffset;
++        }
++
++        return new RawTexture
++        {
++            Data = await entry.Layout.ReadAsync(
++                node,
++                offset + originalSize - reducedSize,
++                reducedSize
++            ).ConfigureAwait(false),
++            Format = format,
++            Width = width,
++            Height = height,
++            MipCount = mipCount,
++            FilterMode = (FilterMode)info.FilterMode,
++            AnisoLevel = info.AnisoLevel,
++            MipMapBias = info.MipMapBias,
++            WrapU = (TextureWrapMode)info.WrapU,
++            WrapV = (TextureWrapMode)info.WrapV,
++            WrapW = (TextureWrapMode)info.WrapW,
++        };
+     }
+
++    static bool IsResource(string path) =>
++        path.EndsWith(".resS", StringComparison.OrdinalIgnoreCase)
++        || path.EndsWith(".resource", StringComparison.OrdinalIgnoreCase);
++
+     /// <summary>
+     /// Canonicalize an asset name to the index key: lowercased with '/'
+     /// separators. This is the same canonical form <see cref="TextureLoader"/>'s
+@@ -429,15 +485,4 @@ internal sealed class BundleIndex
+         return assetName.Replace('\\', '/').ToLowerInvariant();
+     }
+
+-    static string LastComponent(string path)
+-    {
+-        int slash = path.LastIndexOfAny(['/', '\\']);
+-        return slash >= 0 ? path.Substring(slash + 1) : path;
+-    }
+-
+-    static string StripExtension(string name)
+-    {
+-        int dot = name.LastIndexOf('.');
+-        return dot > 0 ? name.Substring(0, dot) : name;
+-    }
+ }
+diff --git a/src/KSPTextureLoader/Format/Bundle/SerializedFileWriter.cs b/src/KSPTextureLoader/Format/Bundle/SerializedFileWriter.cs
+index 56bf40e..20b525c 100644
+--- a/src/KSPTextureLoader/Format/Bundle/SerializedFileWriter.cs
++++ b/src/KSPTextureLoader/Format/Bundle/SerializedFileWriter.cs
+@@ -96,8 +96,8 @@ internal static class SerializedFileWriter
+     public static FileScope BeginFile(
+         BundleBufferWriter w,
+         int targetPlatform,
+-        ReadOnlySpan<ObjectMeta> objects,
+-        Span<ObjectSlot> slots
++        ObjectMeta[] objects,
++        ObjectSlot[] slots
+     )
+     {
+         if (objects.Length == 0)
+diff --git a/src/KSPTextureLoader/Format/Bundle/Texture2DInfo.cs b/src/KSPTextureLoader/Format/Bundle/Texture2DInfo.cs
+index 06c29bf..4f71229 100644
+--- a/src/KSPTextureLoader/Format/Bundle/Texture2DInfo.cs
++++ b/src/KSPTextureLoader/Format/Bundle/Texture2DInfo.cs
+@@ -22,6 +22,13 @@ internal struct Texture2DInfo
+     public int Width;
+     public int Height;
+     public int MipCount;
++    public int ColorSpace;
++    public int FilterMode;
++    public int AnisoLevel;
++    public float MipMapBias;
++    public int WrapU;
++    public int WrapV;
++    public int WrapW;
+
+     /// <summary>The serialized Unity <c>TextureFormat</c> value.</summary>
+     public int TextureFormat;
+@@ -167,7 +174,18 @@ internal struct Texture2DInfo
+             Width = (int)(v.Field("m_Width")?.AsInt() ?? 0),
+             Height = (int)(v.Field("m_Height")?.AsInt() ?? 0),
+             TextureFormat = (int)(v.Field("m_TextureFormat")?.AsInt() ?? 0),
++            ColorSpace = (int)(v.Field("m_ColorSpace")?.AsInt() ?? 0),
+         };
++        var settings = v.Field("m_TextureSettings");
++        if (settings is not null)
++        {
++            info.FilterMode = (int)(settings.Field("m_FilterMode")?.AsInt() ?? 1);
++            info.AnisoLevel = (int)(settings.Field("m_Aniso")?.AsInt() ?? 1);
++            info.MipMapBias = (float)(settings.Field("m_MipBias")?.Float ?? 0);
++            info.WrapU = (int)(settings.Field("m_WrapU")?.AsInt() ?? 0);
++            info.WrapV = (int)(settings.Field("m_WrapV")?.AsInt() ?? 0);
++            info.WrapW = (int)(settings.Field("m_WrapW")?.AsInt() ?? 0);
++        }
+
+         var mipCount = v.Field("m_MipCount");
+         if (mipCount is not null)
+diff --git a/src/KSPTextureLoader/Format/Bundle/TextureBundleBuilder.cs b/src/KSPTextureLoader/Format/Bundle/TextureBundleBuilder.cs
+index b729ee5..b87db73 100644
+--- a/src/KSPTextureLoader/Format/Bundle/TextureBundleBuilder.cs
++++ b/src/KSPTextureLoader/Format/Bundle/TextureBundleBuilder.cs
+@@ -147,12 +147,12 @@ internal static class TextureBundleBuilder
+
+         var prefix = BundleWriter.WriteHeaderAndBlocksInfo(w, cab, resSLength);
+
+-        Span<SerializedFileWriter.ObjectMeta> objects =
++        SerializedFileWriter.ObjectMeta[] objects =
+         [
+             new(AssetBundlePathId, SerializedTypeTrees.AssetBundleClassId),
+             new(TexturePathId, req.ClassId),
+         ];
+-        Span<SerializedFileWriter.ObjectSlot> slots = stackalloc SerializedFileWriter.ObjectSlot[2];
++        SerializedFileWriter.ObjectSlot[] slots = new SerializedFileWriter.ObjectSlot[2];
+
+         var file = SerializedFileWriter.BeginFile(w, targetPlatform, objects, slots);
+
+@@ -229,7 +229,8 @@ internal static class TextureBundleBuilder
+         w.WriteInt32(req.Format); // m_TextureFormat
+         w.WriteInt32(req.MipCount); // m_MipCount
+         w.WriteBool(req.Readable); // m_IsReadable
+-        w.WriteBool(false); // m_IgnoreMasterTextureLimit
++        // DDSLoader already drops the configured top mips before building the bundle.
++        w.WriteBool(true); // m_IgnoreMasterTextureLimit
+         w.WriteBool(false); // m_IsPreProcessed
+         w.WriteBool(false); // m_StreamingMipmaps
+         w.Align(4);
+diff --git a/src/KSPTextureLoader/Format/Bundle/VfsReader.cs b/src/KSPTextureLoader/Format/Bundle/VfsReader.cs
+index e2a446d..4762084 100644
+--- a/src/KSPTextureLoader/Format/Bundle/VfsReader.cs
++++ b/src/KSPTextureLoader/Format/Bundle/VfsReader.cs
+@@ -88,7 +88,7 @@ internal static class VfsReader
+
+             using var hguard = handle;
+             using (scope.Suspend())
+-                await AsyncUtil.WaitFor(handle.JobHandle);
++                handle.JobHandle.Complete();
+
+             if (handle.Status != ReadStatus.Complete)
+                 throw new IOException(
+@@ -182,7 +182,7 @@ internal static class VfsReader
+
+             using var hguard = handle;
+             using (scope.Suspend())
+-                await AsyncUtil.WaitFor(handle.JobHandle);
++                handle.JobHandle.Complete();
+
+             if (handle.Status != ReadStatus.Complete)
+                 throw new IOException(
+diff --git a/src/KSPTextureLoader/Format/DDSLoader.cs b/src/KSPTextureLoader/Format/DDSLoader.cs
+index ded5ee4..10ddbfc 100644
+--- a/src/KSPTextureLoader/Format/DDSLoader.cs
++++ b/src/KSPTextureLoader/Format/DDSLoader.cs
+@@ -326,13 +326,21 @@ internal static class DDSLoader
+     public static Task LoadTexture<T>(TextureHandleImpl handle, TextureLoadOptions options)
+         where T : Texture
+     {
++        int masterTextureLimit = QualitySettings.masterTextureLimit;
+         return Task.Run(() =>
+         {
+             var diskPath = Path.Combine(PathUtil.GameDataDir, handle.Path);
+             var infoTask = ReadFileHeaderAsync(diskPath);
+             var metadataTask = GetTextureMetadata<T>(infoTask, dataTask: null, options);
+
+-            return LoadTextureBackground<T>(handle, options, diskPath, infoTask, metadataTask);
++            return LoadTextureBackground<T>(
++                handle,
++                options,
++                diskPath,
++                infoTask,
++                metadataTask,
++                masterTextureLimit
++            );
+         });
+     }
+
+@@ -341,7 +349,8 @@ internal static class DDSLoader
+         TextureLoadOptions options,
+         string diskPath,
+         Task<FileInfo> infoTask,
+-        Task<TextureMetadata> metadataTask
++        Task<TextureMetadata> metadataTask,
++        int masterTextureLimit
+     )
+         where T : Texture
+     {
+@@ -353,14 +362,15 @@ internal static class DDSLoader
+         // demand through the source.
+         var source = new PixelDataSource(diskPath, info.dataOffset, info.fileLength);
+
+-        await LoadTextureFromSource<T>(handle, metadata, options, source);
++        await LoadTextureFromSource<T>(handle, metadata, options, source, masterTextureLimit);
+     }
+
+     internal static async Task LoadTextureFromSource<T>(
+         ITextureDestination handle,
+         TextureMetadata metadata,
+         TextureLoadOptions options,
+-        PixelDataSource source
++        PixelDataSource source,
++        int masterTextureLimit = 0
+     )
+         where T : Texture
+     {
+@@ -391,7 +401,13 @@ internal static class DDSLoader
+                         goto case DDSTextureType.Texture2DArray;
+                     }
+
+-                    await LoadTexture2D<T>(handle, options, metadata, source);
++                    await LoadTexture2D<T>(
++                        handle,
++                        options,
++                        metadata,
++                        source,
++                        masterTextureLimit
++                    );
+                     break;
+
+                 case DDSTextureType.Texture2DArray:
+@@ -469,6 +485,39 @@ internal static class DDSLoader
+         });
+     }
+
++    static Task<LargeNativeArray<byte>> DecodeCompressedTopMipToRGBA32(
++        int width,
++        int height,
++        int mipCount,
++        GraphicsFormat format,
++        Task<LargeNativeArray<byte>> rawDataTask
++    )
++    {
++        return Task.Run(async () =>
++        {
++            using var rawGuard = new TaskArrayDisposeGuard(rawDataTask);
++            var rawData = await rawDataTask;
++            var textureFormat = GraphicsFormatUtility.GetTextureFormat(format);
++
++            using var cpuTexture = CPUTexture2D.Create(
++                rawData,
++                width,
++                height,
++                mipCount,
++                textureFormat
++            );
++            // CPUTexture2D owns the compressed buffer after a successful create.
++            rawGuard.data = null;
++
++            var pixels = await AsyncUtil.LaunchMainThreadTask(() =>
++                cpuTexture.GetPixels32(0, Allocator.Persistent)
++            );
++            return LargeNativeArray<byte>.FromNativeArray(
++                pixels.Reinterpret<byte>(UnsafeUtility.SizeOf<Color32>())
++            );
++        });
++    }
++
+     static readonly ProfilerMarker LoadTextureDataMarker = new("LoadTextureData");
+
+     /// <summary>
+@@ -599,7 +648,8 @@ internal static class DDSLoader
+         ITextureDestination handle,
+         TextureLoadOptions options,
+         TextureMetadata metadata,
+-        PixelDataSource source
++        PixelDataSource source,
++        int masterTextureLimit
+     )
+         where T : Texture
+     {
+@@ -609,6 +659,87 @@ internal static class DDSLoader
+         var mipCount = metadata.mipCount;
+         var format = metadata.format;
+
++        int droppedMips = Math.Min(Math.Max(masterTextureLimit, 0), mipCount - 1);
++        bool compressed = GraphicsFormatUtility.IsCompressedFormat(format);
++        bool sourceHasValidBlockDimensions = !compressed
++            || IsMultipleOfBlockSize(format, width, height);
++        if (droppedMips > 0 && compressed)
++        {
++            int reducedWidth = width;
++            int reducedHeight = height;
++            for (int mip = 0; mip < droppedMips; ++mip)
++            {
++                reducedWidth = Math.Max(1, reducedWidth >> 1);
++                reducedHeight = Math.Max(1, reducedHeight >> 1);
++            }
++
++            // Never trade a valid full-resolution BC texture for an invalid
++            // reduced one. Unity 2021 is strict about block dimensions.
++            if (
++                !sourceHasValidBlockDimensions
++                || !IsMultipleOfBlockSize(format, reducedWidth, reducedHeight)
++            )
++                droppedMips = 0;
++        }
++        if (droppedMips > 0 && source.FilePath is string filePath)
++        {
++            int originalSize = GetFaceMipChainSize(width, height, mipCount, format);
++            for (int mip = 0; mip < droppedMips; ++mip)
++            {
++                width = Math.Max(1, width >> 1);
++                height = Math.Max(1, height >> 1);
++            }
++            mipCount -= droppedMips;
++
++            int reducedSize = GetFaceMipChainSize(width, height, mipCount, format);
++            int byteOffset = originalSize - reducedSize;
++            if (source.Length < originalSize)
++                throw new Exception("Invalid DDS file: not enough data for specified texture size");
++
++            source = new PixelDataSource(
++                filePath,
++                source.FileOffset + byteOffset,
++                source.Length - byteOffset
++            );
++            metadata.width = width;
++            metadata.height = height;
++            metadata.mipCount = mipCount;
++        }
++
++        // Unity 2021 rejects block-compressed Texture2D dimensions that are not
++        // exact block multiples. Valid full-resolution textures stay full-size
++        // when the quality-reduced mip would be invalid. Only source DDS files
++        // that are already invalid in compressed form (for example one- or
++        // three-pixel-high ring strips) are decoded to full-size RGBA32.
++        var sourceTextureFormat = GraphicsFormatUtility.GetTextureFormat(format);
++        if (
++            compressed
++            && !IsMultipleOfBlockSize(format, width, height)
++            && (
++                sourceTextureFormat == TextureFormat.DXT1
++                || sourceTextureFormat == TextureFormat.DXT5
++            )
++        )
++        {
++            source = new PixelDataSource(
++                DecodeCompressedTopMipToRGBA32(
++                    width,
++                    height,
++                    mipCount,
++                    format,
++                    source.TakeData()
++                ),
++                (long)width * height * UnsafeUtility.SizeOf<Color32>()
++            );
++            format = GraphicsFormatUtility.GetGraphicsFormat(
++                TextureFormat.RGBA32,
++                GraphicsFormatUtility.IsSRGBFormat(format)
++            );
++            mipCount = 1;
++            metadata.format = format;
++            metadata.mipCount = mipCount;
++        }
++
+         // Prefer a native texture upload if available.
+         if (DX11.SupportsAsyncUpload(width, height, format))
+         {
+diff --git a/src/KSPTextureLoader/KSPTextureLoader.csproj b/src/KSPTextureLoader/KSPTextureLoader.csproj
+index 0b2d4e7..eb9d495 100644
+--- a/src/KSPTextureLoader/KSPTextureLoader.csproj
++++ b/src/KSPTextureLoader/KSPTextureLoader.csproj
+@@ -99,6 +99,7 @@
+         <Publicize Include="UnityEngine.CoreModule:UnityEngine.Texture2D.Internal_Create" />
+         <Publicize Include="UnityEngine.CoreModule:UnityEngine.Texture2DArray.Internal_Create" />
+         <Publicize Include="UnityEngine.CoreModule:UnityEngine.Texture3D.Internal_Create" />
++        <Publicize Include="UnityEngine.CoreModule:UnityEngine.TextureColorSpace" />
+         <Publicize Include="UnityEngine.CoreModule:UnityEngine.Texture.ValidateFormat" />
+         <Publicize Include="UnityEngine.CoreModule:Unity.Collections.NativeArray`1.m_AllocatorLabel" />
+         <Publicize Include="UnityEngine.CoreModule:UnityEngine.UnitySynchronizationContext" />
+@@ -104,6 +105,8 @@
+         <Publicize Include="UnityEngine.CoreModule:UnityEngine.UnitySynchronizationContext+WorkRequest" />
+         <Publicize Include="UnityEngine.CoreModule:UnityEngine.UnitySynchronizationContext.m_AsyncWorkQueue" />
+         <Publicize Include="UnityEngine.CoreModule:Unity.Profiling.ProfilerMarker+AutoScope.m_Ptr" />
++        <Publicize Include="UnityEngine.CoreModule:Unity.Profiling.LowLevel.Unsafe.ProfilerUnsafeUtility.BeginSample" />
++        <Publicize Include="UnityEngine.CoreModule:Unity.Profiling.LowLevel.Unsafe.ProfilerUnsafeUtility.EndSample" />
+         <Publicize Include="UnityEngine.CoreModule:Unity.Profiling.ProfilerMarker.Internal_Begin" />
+         <Publicize Include="UnityEngine.CoreModule:Unity.Profiling.ProfilerMarker.Internal_End" />
+     </ItemGroup>
+@@ -145,4 +146,4 @@
+             DestinationFolder="$(KSPBT_ModRoot)\$(KSPBT_ModPluginFolder)"
+         />
+     </Target>
+-</Project>
+\ No newline at end of file
++</Project>
+diff --git a/src/KSPTextureLoader/TextureLoader_Texture.cs b/src/KSPTextureLoader/TextureLoader_Texture.cs
+index 980c855..39eb0f2 100644
+--- a/src/KSPTextureLoader/TextureLoader_Texture.cs
++++ b/src/KSPTextureLoader/TextureLoader_Texture.cs
+@@ -5,7 +5,10 @@ using System.IO;
+ using System.Threading.Tasks;
+ using KSPTextureLoader.Async;
+ using KSPTextureLoader.Format;
++using KSPTextureLoader.Format.Bundle;
+ using KSPTextureLoader.Utils;
++using Unity.Collections;
++using Unity.Collections.LowLevel.Unsafe;
+ using Unity.Profiling;
+ using UnityEngine;
+ using UnityEngine.Experimental.Rendering;
+@@ -27,6 +30,57 @@ public partial class TextureLoader
+     );
+
+     private static uint activeAssetBundleLoads = 0;
++    readonly Dictionary<string, Task<BundleIndex>> directBundleIndexes = new(
++        StringComparer.OrdinalIgnoreCase
++    );
++
++    static void DecodeInvalidCompressedBundleTexture(BundleIndex.RawTexture raw)
++    {
++        if (
++            !GraphicsFormatUtility.IsCompressedFormat(raw.Format)
++            || (
++                raw.Width % GraphicsFormatUtility.GetBlockWidth(raw.Format) == 0
++                && raw.Height % GraphicsFormatUtility.GetBlockHeight(raw.Format) == 0
++            )
++        )
++            return;
++
++        var textureFormat = GraphicsFormatUtility.GetTextureFormat(raw.Format);
++        if (textureFormat != TextureFormat.DXT1 && textureFormat != TextureFormat.DXT5)
++            return;
++
++        bool srgb = GraphicsFormatUtility.IsSRGBFormat(raw.Format);
++        using var cpuTexture = CPUTexture2D.Create(
++            raw.Data,
++            raw.Width,
++            raw.Height,
++            raw.MipCount,
++            textureFormat
++        );
++        // CPUTexture2D owns the compressed source after a successful create.
++        raw.Data = default;
++
++        var pixels = cpuTexture.GetPixels32(0, Allocator.Persistent);
++        raw.Data = LargeNativeArray<byte>.FromNativeArray(
++            pixels.Reinterpret<byte>(UnsafeUtility.SizeOf<Color32>())
++        );
++        raw.Format = GraphicsFormatUtility.GetGraphicsFormat(TextureFormat.RGBA32, srgb);
++        raw.MipCount = 1;
++        Debug.LogWarning(
++            $"[KSPTextureLoader] Decoded the quality-selected invalid compressed bundle mip "
++                + $"{raw.Width}x{raw.Height} as one RGBA32 mip: Unity 2021 cannot create it as {textureFormat}."
++        );
++    }
++
++    Task<BundleIndex> GetDirectBundleIndex(string bundlePath)
++    {
++        if (!directBundleIndexes.TryGetValue(bundlePath, out var task))
++        {
++            task = BundleIndex.BuildAsync(Path.Combine(PathUtil.GameDataDir, bundlePath));
++            directBundleIndexes.Add(bundlePath, task);
++        }
++        return task;
++    }
+
+     private TextureHandle<T> LoadTextureImpl<T>(string path, TextureLoadOptions options)
+         where T : Texture
+@@ -133,6 +187,73 @@ public partial class TextureLoader
+         List<Exception> assetBundleExceptions = null;
+         if (assetBundles.Count != 0)
+         {
++            var assetPath = CanonicalizeAssetPath(handle.Path);
++            int mipLimit = QualitySettings.masterTextureLimit;
++
++            // Unity's bundle loader applies masterTextureLimit while creating the
++            // Texture2D, which is broken on this runtime. Read the selected mip
++            // straight from the UnityFS file so the bundle is never mounted.
++            if (
++                options.Unreadable
++                && mipLimit > 0
++                && typeof(T).IsAssignableFrom(typeof(Texture2D))
++            )
++            {
++                for (int i = 0; i < assetBundles.Count; ++i)
++                {
++                    var indexTask = GetDirectBundleIndex(assetBundles[i]);
++                    using (handle.WithCompleteHandler(new TaskCompleteHandler(indexTask)))
++                        yield return new WaitUntilTask(indexTask);
++
++                    BundleIndex index;
++                    try
++                    {
++                        index = indexTask.GetResultUnwrapped();
++                    }
++                    catch (Exception ex)
++                    {
++                        assetBundleExceptions ??= [];
++                        assetBundleExceptions.Add(ex);
++                        continue;
++                    }
++
++                    if (!index.Contains(assetPath))
++                        continue;
++
++                    var readTask = index.ReadTextureAsync(assetPath, mipLimit, options.Linear);
++                    using (handle.WithCompleteHandler(new TaskCompleteHandler(readTask)))
++                        yield return new WaitUntilTask(readTask);
++
++                    using var raw = readTask.GetResultUnwrapped();
++                    DecodeInvalidCompressedBundleTexture(raw);
++                    var texture = TextureUtils.CreateUninitializedTexture2D(
++                        raw.Width,
++                        raw.Height,
++                        raw.MipCount,
++                        raw.Format
++                    );
++                    try
++                    {
++                        texture.filterMode = raw.FilterMode;
++                        texture.anisoLevel = raw.AnisoLevel;
++                        texture.mipMapBias = raw.MipMapBias;
++                        texture.wrapModeU = raw.WrapU;
++                        texture.wrapModeV = raw.WrapV;
++                        texture.wrapModeW = raw.WrapW;
++                        texture.LoadRawTextureData(raw.Data.AsNativeArray());
++                        texture.Apply(false, true);
++                        handle.SetTexture<T>(texture, options, default);
++                    }
++                    catch
++                    {
++                        Texture2D.Destroy(texture);
++                        throw;
++                    }
++
++                    yield break;
++                }
++            }
++
+             var bundles = new AssetBundleHandle[assetBundles.Count];
+             using var bundlesGuard = new ArrayDisposeGuard<AssetBundleHandle>(bundles);
+
+@@ -142,7 +263,6 @@ public partial class TextureLoader
+                     sync: ShouldBeSync(options, TextureLoadHint.BatchSynchronous)
+                 );
+
+-            var assetPath = CanonicalizeAssetPath(handle.Path);
+             for (int i = 0; i < assetBundles.Count; ++i)
+             {
+                 var abHandle = bundles[i];
+diff --git a/src/KSPTextureLoader/TextureUtils.cs b/src/KSPTextureLoader/TextureUtils.cs
+index dc1fcb1..9d2d42c 100644
+--- a/src/KSPTextureLoader/TextureUtils.cs
++++ b/src/KSPTextureLoader/TextureUtils.cs
+@@ -166,6 +166,7 @@ internal static class TextureUtils
+             height,
+             mipCount,
+             format,
++            GraphicsFormatUtility.IsSRGBFormat(format) ? TextureColorSpace.sRGB : TextureColorSpace.Linear,
+             (TextureCreationFlags)flags,
+             IntPtr.Zero
+         );
+@@ -203,6 +204,7 @@ internal static class TextureUtils
+             depth,
+             mipCount,
+             format,
++            GraphicsFormatUtility.IsSRGBFormat(format) ? TextureColorSpace.sRGB : TextureColorSpace.Linear,
+             (TextureCreationFlags)flags
+         );
+
+@@ -237,7 +239,9 @@ internal static class TextureUtils
+             depth,
+             mipCount,
+             format,
+-            (TextureCreationFlags)flags
++            GraphicsFormatUtility.IsSRGBFormat(format) ? TextureColorSpace.sRGB : TextureColorSpace.Linear,
++            (TextureCreationFlags)flags,
++            IntPtr.Zero
+         );
+
+         return tex;
+@@ -268,6 +272,7 @@ internal static class TextureUtils
+             extent,
+             mipCount,
+             format,
++            GraphicsFormatUtility.IsSRGBFormat(format) ? TextureColorSpace.sRGB : TextureColorSpace.Linear,
+             (TextureCreationFlags)flags,
+             IntPtr.Zero
+         );
+@@ -304,6 +309,7 @@ internal static class TextureUtils
+             count,
+             mipCount,
+             format,
++            GraphicsFormatUtility.IsSRGBFormat(format) ? TextureColorSpace.sRGB : TextureColorSpace.Linear,
+             (TextureCreationFlags)flags
+         );
+
+@@ -334,6 +340,7 @@ internal static class TextureUtils
+             height,
+             mipCount,
+             format,
++            GraphicsFormatUtility.IsSRGBFormat(format) ? TextureColorSpace.sRGB : TextureColorSpace.Linear,
+             (TextureCreationFlags)flags,
+             nativePtr
+         );
+@@ -361,6 +368,7 @@ internal static class TextureUtils
+             extent,
+             mipCount,
+             format,
++            GraphicsFormatUtility.IsSRGBFormat(format) ? TextureColorSpace.sRGB : TextureColorSpace.Linear,
+             (TextureCreationFlags)flags,
+             nativePtr
+         );
+@@ -567,6 +575,7 @@ internal static class TextureUtils
+             1,
+             src.mipmapCount,
+             src.graphicsFormat,
++            GraphicsFormatUtility.IsSRGBFormat(src.graphicsFormat) ? TextureColorSpace.sRGB : TextureColorSpace.Linear,
+             (TextureCreationFlags)flags
+         );
+
+diff --git a/src/KSPTextureLoader/Utils/ScopeSuspendGuard.cs b/src/KSPTextureLoader/Utils/ScopeSuspendGuard.cs
+index b7754de..6b95df6 100644
+--- a/src/KSPTextureLoader/Utils/ScopeSuspendGuard.cs
++++ b/src/KSPTextureLoader/Utils/ScopeSuspendGuard.cs
+@@ -1,5 +1,6 @@
+ using System;
+ using Unity.Profiling;
++using Unity.Profiling.LowLevel.Unsafe;
+
+ namespace KSPTextureLoader.Utils;
+
+@@ -10,12 +11,12 @@ internal readonly struct ScopeSuspendGuard : IDisposable
+     public ScopeSuspendGuard(ProfilerMarker.AutoScope scope)
+     {
+         this.scope = scope;
+-        ProfilerMarker.Internal_End(scope.m_Ptr);
++        ProfilerUnsafeUtility.EndSample(scope.m_Ptr);
+     }
+
+     public void Dispose()
+     {
+-        ProfilerMarker.Internal_Begin(scope.m_Ptr);
++        ProfilerUnsafeUtility.BeginSample(scope.m_Ptr);
+     }
+ }
+
+diff --git a/src/KSPTextureLoader/packages.lock.json b/src/KSPTextureLoader/packages.lock.json
+index fadd3f0..fb7527c 100644
+--- a/src/KSPTextureLoader/packages.lock.json
++++ b/src/KSPTextureLoader/packages.lock.json
+@@ -17,6 +17,15 @@
+           "JsonPoke": "1.2.0"
+         }
+       },
++      "Microsoft.NETFramework.ReferenceAssemblies": {
++        "type": "Direct",
++        "requested": "[1.0.3, )",
++        "resolved": "1.0.3",
++        "contentHash": "vUc9Npcs14QsyOD01tnv/m8sQUnGTGOw1BCmKcv77LBJY7OxhJ+zJF7UD/sCL3lYNFuqmQEVlkfS4Quif6FyYg==",
++        "dependencies": {
++          "Microsoft.NETFramework.ReferenceAssemblies.net48": "1.0.3"
++        }
++      },
+       "SharpDX": {
+         "type": "Direct",
+         "requested": "[4.2.0, )",
+@@ -46,6 +55,11 @@
+         "type": "Transitive",
+         "resolved": "1.2.0",
+         "contentHash": "AW7iyzudTA4VzW3pYjTzy+MucrF+wUWKQulqx/EnqvlqLwVseNk2nqlWpTRySItQCgBv0w7o/dqTN4wj0tWJhA=="
++      },
++      "Microsoft.NETFramework.ReferenceAssemblies.net48": {
++        "type": "Transitive",
++        "resolved": "1.0.3",
++        "contentHash": "zMk4D+9zyiEWByyQ7oPImPN/Jhpj166Ky0Nlla4eXlNL8hI/BtSJsgR8Inldd4NNpIAH3oh8yym0W2DrhXdSLQ=="
+       }
+     }
+   }

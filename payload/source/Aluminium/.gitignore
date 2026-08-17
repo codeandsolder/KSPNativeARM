@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+build/
+cache/
+unity/Assets/BuiltinShaders/
+unity/Assets/PartTools/
+unity/Assets/TextMeshPro/
+unity/Library/
+unity/Logs/
+unity/Temp/
+unity/obj/

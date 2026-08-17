@@ -1,0 +1,49 @@
+diff --git a/Assets/Scripts/Recovered/ModuleEvaChute.cs b/Assets/Scripts/Recovered/ModuleEvaChute.cs
+index 0587cd7..3e52fd8 100644
+--- a/Assets/Scripts/Recovered/ModuleEvaChute.cs
++++ b/Assets/Scripts/Recovered/ModuleEvaChute.cs
+@@ -53,6 +53,8 @@ public class ModuleEvaChute : ModuleParachute
+ 
+ 	private ModuleInventoryPart inventory;
+ 
++	private const float maxChuteAngularAcceleration = 8f;
++
+ 	[KSPField]
+ 	public string baseName = "base";
+ 
+@@ -239,13 +241,15 @@ public class ModuleEvaChute : ModuleParachute
+ 		zero += base.transform.right * parachuteInput.x * num6;
+ 		zero += base.transform.up * parachuteInput.y * num8;
+ 		zero += base.transform.forward * -1f * parachuteInput.y * num4;
++		float maxLength = Mathf.Max(num4, Mathf.Max(num6, num8));
++		zero = Vector3.ClampMagnitude(zero, maxLength);
+ 		if (axis.IsInvalid())
+ 		{
+ 			return;
+ 		}
+ 		while (true)
+ 		{
+-			kerbalRB.angularVelocity = axis * angle * ((float)Math.PI / 180f) + zero;
++			SetChuteAngularVelocity(kerbalRB, axis * angle * ((float)Math.PI / 180f) + zero);
+ 			return;
+ 		}
+ 	}
+@@ -260,11 +264,17 @@ public class ModuleEvaChute : ModuleParachute
+ 		}
+ 		while (true)
+ 		{
+-			this.GetComponentCached(ref kerbalRB).angularVelocity = axis * angle * ((float)Math.PI / 180f);
++			SetChuteAngularVelocity(this.GetComponentCached(ref kerbalRB), axis * angle * ((float)Math.PI / 180f));
+ 			return;
+ 		}
+ 	}
+ 
++	private static void SetChuteAngularVelocity(Rigidbody kerbalRB, Vector3 targetAngularVelocity)
++	{
++		float maxDistanceDelta = maxChuteAngularAcceleration * Time.fixedDeltaTime;
++		kerbalRB.angularVelocity = Vector3.MoveTowards(kerbalRB.angularVelocity, targetAngularVelocity, maxDistanceDelta);
++	}
++
+ 	public bool CanCrewMemberUseParachute(ProtoCrewMember crewMember)
+ 	{
+ 		if (inventory != null)

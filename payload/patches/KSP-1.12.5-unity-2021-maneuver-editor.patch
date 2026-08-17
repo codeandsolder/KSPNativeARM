@@ -1,0 +1,101 @@
+diff --git a/Assets/Scripts/Recovered/ManeuverNodeEditorManager.cs b/Assets/Scripts/Recovered/ManeuverNodeEditorManager.cs
+index 11cf202..9ebad8c 100644
+--- a/Assets/Scripts/Recovered/ManeuverNodeEditorManager.cs
++++ b/Assets/Scripts/Recovered/ManeuverNodeEditorManager.cs
+@@ -99,7 +99,10 @@ public class ManeuverNodeEditorManager : MonoBehaviour, IPointerEnterHandler, IE
+ 
+ 	public static ManeuverNodeEditorManager Instance;
+ 
+-	public List<ManeuverNodeEditorTab> maneuverNodeEditorTabs;
++	public List<ManeuverNodeEditorTab> maneuverNodeEditorTabs = new List<ManeuverNodeEditorTab>();
++
++	[SerializeField]
++	private List<GameObject> maneuverNodeEditorTabPrefabs;
+ 
+ 	public Button deleteNodeButton;
+ 
+@@ -198,6 +201,22 @@ public class ManeuverNodeEditorManager : MonoBehaviour, IPointerEnterHandler, IE
+ 
+ 	private void Start()
+ 	{
++		if (maneuverNodeEditorTabPrefabs != null)
++		{
++			for (int i = 0; i < maneuverNodeEditorTabPrefabs.Count; i++)
++			{
++				GameObject gameObject = maneuverNodeEditorTabPrefabs[i];
++				ManeuverNodeEditorTab component = gameObject != null ? gameObject.GetComponent<ManeuverNodeEditorTab>() : null;
++				if (component != null && !maneuverNodeEditorTabs.Contains(component))
++				{
++					maneuverNodeEditorTabs.Add(component);
++				}
++				else if (component == null)
++				{
++					Debug.LogError("Maneuver node editor tab prefab is missing its ManeuverNodeEditorTab component at index " + i);
++				}
++			}
++		}
+ 		leftTabs = new List<ManeuverNodeEditorTab>();
+ 		rightTabs = new List<ManeuverNodeEditorTab>();
+ 		leftTabButtons = new List<ManeuverNodeEditorTabButton>();
+@@ -486,22 +505,8 @@ public class ManeuverNodeEditorManager : MonoBehaviour, IPointerEnterHandler, IE
+ 	private IEnumerator ManNodeCreateCooldown()
+ 	{
+ 		yield return selectionCooldown;
+-		while (true)
++		try
+ 		{
+-			int num = 1;
+-			if (num != 1)
+-			{
+-				while (true)
+-				{
+-					switch (6)
+-					{
+-					case 0:
+-						break;
+-					default:
+-						yield break;
+-					}
+-				}
+-			}
+ 			justSelected = false;
+ 			AssignSelectedManeuverNode();
+ 			for (int i = 0; i < maneuverNodeEditorTabs.Count; i++)
+@@ -515,11 +520,10 @@ public class ManeuverNodeEditorManager : MonoBehaviour, IPointerEnterHandler, IE
+ 					OnManNodeDeselected();
+ 				}
+ 			}
+-			while (true)
+-			{
+-				InputLockManager.RemoveControlLock("mannodeSelected");
+-				yield break;
+-			}
++		}
++		finally
++		{
++			InputLockManager.RemoveControlLock("mannodeSelected");
+ 		}
+ 	}
+ 
+diff --git a/Assets/GameObject/Flight.prefab b/Assets/GameObject/Flight.prefab
+--- a/Assets/GameObject/Flight.prefab
++++ b/Assets/GameObject/Flight.prefab
+@@ -15514,12 +15514,12 @@ MonoBehaviour:
+   m_Script: {fileID: 11500000, guid: bba65e961de6f4224a97b27999ffe2ea, type: 3}
+   m_Name:
+   m_EditorClassIdentifier:
+-  maneuverNodeEditorTabs:
+-  - {fileID: 114336590748365959, guid: 7df583bafec79bd478ae106a0ae831c3, type: 2}
+-  - {fileID: 114470112387431263, guid: 52b53b89df3198548b8e84cb0d01c8eb, type: 2}
+-  - {fileID: 114336590748365959, guid: 00c33c23f59e3234e82fcfb60f25525b, type: 2}
+-  - {fileID: 114320256170494724, guid: 63beaebd61fc2f843b562e1522993a0b, type: 2}
+-  - {fileID: 114017697238300914, guid: f645edb8b935ade46a5cc04e745ca79f, type: 2}
++  maneuverNodeEditorTabPrefabs:
++  - {fileID: 1709254077376921, guid: 7df583bafec79bd478ae106a0ae831c3, type: 2}
++  - {fileID: 1709254077376921, guid: 52b53b89df3198548b8e84cb0d01c8eb, type: 2}
++  - {fileID: 1709254077376921, guid: 00c33c23f59e3234e82fcfb60f25525b, type: 2}
++  - {fileID: 1709254077376921, guid: 63beaebd61fc2f843b562e1522993a0b, type: 2}
++  - {fileID: 1709254077376921, guid: f645edb8b935ade46a5cc04e745ca79f, type: 2}
+   deleteNodeButton: {fileID: 114277416570569478}
+   nextNodeButton: {fileID: 114956415221506665}
+   prevNodeButton: {fileID: 114062641631003462}
