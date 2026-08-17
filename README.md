@@ -1,3 +1,11 @@
+Kerbal space program is one of my favourite games, but it runs like a dog on a
+mac. Eventually with rosetta going away (and yes i know apple says they'll
+support games) it will one day stop working. Losing KSP would be a huge blow and
+even though i'm struggling a bit with if i should release this or not i feel
+that it's probably worth at least recording my progress. Warning: A LOT OF
+THINGS WILL NOT WORK - eve, scatterer, blackrack's fancy clouds, firefly... YOU
+HAVE BEEN WARNED. Never bitch to mod creators about their mods not working.
+
 # KSPNative clean-room Apple Silicon reconstruction pack
 
 This pack starts with a legally owned **Intel macOS KSP 1.12.5 build 03190**
