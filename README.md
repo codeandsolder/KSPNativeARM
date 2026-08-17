@@ -6,33 +6,28 @@ that it's probably worth at least recording my progress. Warning: A LOT OF
 THINGS WILL NOT WORK - eve, scatterer, blackrack's fancy clouds, firefly... YOU
 HAVE BEEN WARNED. Never bitch to mod creators about their mods not working.
 
-# KSPNative clean-room Apple Silicon reconstruction pack
+# KSPNative Apple Silicon reconstruction pack
 
 This pack starts with a legally owned **Intel macOS KSP 1.12.5 build 03190**
 and reconstructs a playable Universal/Apple Silicon KSP in a new sibling folder
 named `KSPNative`. It also installs the validated ModuleManager, Harmony, Shabby,
 Aluminium, and `000_AluminiumTextureLoader` baseline.
 
+Aluminium injects compatible Metal shaders into the game. They are not perfect, 
+but most of them work. I recommend you install Deferred for a better set of shaders.
 
-It does **not** contain or copy the prepared recovery project from the machine
-where the port was developed. The installer downloads AssetRipper, ILSpy, a
-standalone .NET runtime, UABEA, HarmonyKSP, Lib.Harmony, Shabby, and
-ModuleManager from their pinned upstream endpoints, then decompiles, patches,
-repairs, imports, and builds from the selected Intel KSP on the machine where it
-is run. Aluminium and its compiled texture-loader fork are the bundled mod
+Parallax also mostly works and gets much better ground shaders going.
+
+The installer downloads AssetRipper, ILSpy, a standalone .NET runtime, UABEA,
+HarmonyKSP, Lib.Harmony, Shabby, and ModuleManager from their pinned upstream
+endpoints, then decompiles, patches, repairs, imports, and builds from the 
+selected Intel KSP on the machine where it is run. 
+
+Aluminium and its compiled texture-loader fork are the bundled mod
 payloads. Aluminium's complete tracked source and Unity project are included
 under `payload/source/Aluminium`; only generated
 caches, build output, virtual environments, Git internals, and machine-local
 paths are excluded.
-
-The definitive editable worktrees are
-`~/Developer/Kerbal/Aluminium` and
-`~/Developer/Kerbal/AluminiumTextureLoader`. The payload source
-tree and patches are clean-rebuild mirrors, not competing canonical sources.
-The local-only Unity 2019 shader inputs live at
-`~/Developer/Kerbal/Unity2019ShaderReferences`; those proprietary
-reference assets are not part of this distributable payload, whose compiled
-Aluminium bundles remain self-contained.
 
 At the end of an interactive install, the script offers to add the optional
 **Deferred** graphics mod for better lighting. If accepted, it downloads the
@@ -78,7 +73,6 @@ the terminal.
 Read-only prerequisite check:
 
 ```zsh
-cd ~/Developer/Kerbal/ARM
 ./install-ksp-native.zsh --check \
   --source "/path/to/Kerbal Space Program"
 ```
@@ -163,9 +157,7 @@ other mods and game files are left untouched.
 6. Restores 5,413 serialized game-script references and 170 ParticleScaler
    references, plus the four Vectrosity bridges.
 7. Restores 100 animation names, audits/repairs 476 Sprite metadata records,
-   restores `KSPSkin` and `FILEIO_Skin`, and disables destructive alpha-as-
-   transparency processing for the scaled-space textures of Kerbin, Eve, Mun,
-   Laythe, Eeloo, and Moho.
+   restores `KSPSkin` and `FILEIO_Skin`.
 8. Generates Unity 2021 UGUI locally, applies the audited legacy ABI bridge,
    installs the Unity 2021 TextCore facade, imports the project, and builds all
    18 KSP scenes as a Universal
@@ -190,13 +182,6 @@ It obtains them during the run as follows:
 - ModuleManager 4.2.3 is installed unchanged from its hash-pinned official
   Jenkins archive.
 
-Aluminium is included because this reconstruction depends on the port's exact
-audited Metal shader set and bootstrap. Its source revision is
-`a2b211ac73a073e3981f510d8fd1b96eea3549f9`, recorded in
-`payload/source/Aluminium/SOURCE-REVISION.txt`. The package uses only the
-Aluminium identity and does not migrate its former mod name.
-
-
 ## Launch and troubleshooting
 
 Use:
@@ -216,7 +201,6 @@ successful runs remove their disposable workspace. Downloaded tools remain in
 The pack intentionally excludes a general ARM development/bootstrap stack,
 CKAN, unrelated mods, diagnostics, and prepared game/project assets. Do not
 redistribute reconstructed KSP assets or the built application.
-
 
 ## Mods that probably work
 
