@@ -13,7 +13,7 @@ concurrency:
 jobs:
   validate:
     name: Reconstruction pack integrity
-    runs-on: macos-15
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -23,7 +23,11 @@ jobs:
         run: |
           set -euo pipefail
           diff -u <(git ls-files payload | LC_ALL=C sort) <(sed -E 's/^[0-9a-f]{64}  \.\///' PAYLOAD-SHA256.txt | LC_ALL=C sort)
-          shasum -a 256 -c PAYLOAD-SHA256.txt
+          sha256sum --strict -c PAYLOAD-SHA256.txt
+      - name: Install zsh parser
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends zsh
       - name: Check installer and launcher syntax
         run: |
           zsh -n install-ksp-native.zsh
